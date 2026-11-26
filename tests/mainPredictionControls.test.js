@@ -37,6 +37,91 @@ test('persists horizon and plot choices and handles regenerated forecast control
     expect(updater.run).toHaveBeenCalledTimes(initialRuns + 3);
 });
 
+test('toggles daily minima with a keyboard-accessible pressed button', async () => {
+    const { PlotUpdater } = await import('../assets/js/plotUpdater.js');
+    await import('../assets/js/main.js');
+    document.dispatchEvent(new Event('DOMContentLoaded'));
+    const updater = PlotUpdater.mock.results.at(-1).value;
+    const viewSettings = PlotUpdater.mock.calls.at(-1)[0].getViewSettings;
+    const initialRuns = updater.run.mock.calls.length;
+    const button = document.getElementById('toggle-minimum-temperature');
+    expect(button.type).toBe('button');
+    expect(button.getAttribute('aria-controls')).toBe('temp-plot');
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+    expect(viewSettings().showMinimumTemps).toBe(false);
+    button.click();
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+    expect(button.textContent).toContain('ausblenden');
+    expect(viewSettings().showMinimumTemps).toBe(true);
+    button.click();
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+    expect(button.textContent).toContain('einblenden');
+    expect(viewSettings().showMinimumTemps).toBe(false);
+    expect(updater.run).toHaveBeenCalledTimes(initialRuns + 2);
+});
+
+test('opens the temperature chart with minima when the initial run returns a frost recommendation', async () => {
+    const { PlotUpdater } = await import('../assets/js/plotUpdater.js');
+    await import('../assets/js/main.js');
+    const previousImplementation = PlotUpdater.getMockImplementation();
+    PlotUpdater.mockImplementationOnce((options) => {
+        const updater = previousImplementation(options);
+        updater.run.mockResolvedValueOnce({ date: '2026-12-04', daysUntil: 8 });
+        return updater;
+    });
+    document.dispatchEvent(new Event('DOMContentLoaded'));
+    await Promise.resolve();
+    const updater = PlotUpdater.mock.results.at(-1).value;
+    const button = document.getElementById('toggle-minimum-temperature');
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+    expect(button.textContent).toContain('ausblenden');
+    expect(document.getElementById('temp-plot-container').classList.contains('visible')).toBe(true);
+    expect(document.getElementById('toggle-temp-plot').getAttribute('aria-expanded')).toBe('true');
+    expect(PlotUpdater.mock.calls.at(-1)[0].getViewSettings().showMinimumTemps).toBe(true);
+    expect(updater.run).toHaveBeenCalledTimes(2);
+    button.click();
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+    expect(updater.run).toHaveBeenCalledTimes(3);
+});
+
+test.each([undefined, { error: 'Frost data unavailable' }])(
+    'keeps minima hidden without an initial frost recommendation (%p)', async (recommendation) => {
+        const { PlotUpdater } = await import('../assets/js/plotUpdater.js');
+        await import('../assets/js/main.js');
+        const previousImplementation = PlotUpdater.getMockImplementation();
+        PlotUpdater.mockImplementationOnce((options) => {
+            const updater = previousImplementation(options);
+            updater.run.mockResolvedValueOnce(recommendation);
+            return updater;
+        });
+        document.dispatchEvent(new Event('DOMContentLoaded'));
+        await Promise.resolve();
+        expect(document.getElementById('toggle-minimum-temperature').getAttribute('aria-pressed')).toBe('false');
+        expect(PlotUpdater.mock.results.at(-1).value.run).toHaveBeenCalledTimes(1);
+    }
+);
+
+test('retains a manual choice made while the initial frost check is pending', async () => {
+    const { PlotUpdater } = await import('../assets/js/plotUpdater.js');
+    await import('../assets/js/main.js');
+    let resolveRecommendation;
+    const pending = new Promise(resolve => { resolveRecommendation = resolve; });
+    const previousImplementation = PlotUpdater.getMockImplementation();
+    PlotUpdater.mockImplementationOnce((options) => {
+        const updater = previousImplementation(options);
+        updater.run.mockReturnValueOnce(pending);
+        return updater;
+    });
+    document.dispatchEvent(new Event('DOMContentLoaded'));
+    const button = document.getElementById('toggle-minimum-temperature');
+    button.click();
+    button.click();
+    resolveRecommendation({ date: '2026-12-04', daysUntil: 8 });
+    await Promise.resolve();
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+    expect(PlotUpdater.mock.results.at(-1).value.run).toHaveBeenCalledTimes(3);
+});
+
 test('refreshes controls when prediction preferences change in another page', async () => {
     localStorage.setItem('beelotPredictionSettings', JSON.stringify({ historyYears: 3, horizonDays: 28, showPrediction: false }));
     const { PlotUpdater } = await import('../assets/js/plotUpdater.js');

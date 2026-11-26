@@ -241,6 +241,59 @@ describe('plotDailyTemps', () => {
         const chart = plotDailyTemps(['2025-01-01'], [4]);
         expect(chart.beelotPlotType).toBe('temperature');
         expect(chart.beelotExportDates).toEqual(['2025-01-01']);
+        expect(lastChartConfig.data.datasets).toHaveLength(1);
+    });
+
+    test('adds blue daily minima alongside unchanged daily means', () => {
+        document.body.innerHTML = '<canvas id="temp-plot"></canvas>';
+        plotDailyTemps(['2025-11-01', '2025-11-02'], [5, 6], { min: -10, max: 10 }, [-3, 0]);
+        expect(lastChartConfig.data.datasets).toHaveLength(2);
+        expect(lastChartConfig.data.datasets[0].data).toEqual([5, 6]);
+        expect(lastChartConfig.data.datasets[1]).toMatchObject({
+            label: 'Tagesminimaltemperatur 2025', data: [-3, 0], borderColor: 'blue', fill: false
+        });
+        expect(lastChartConfig.options.scales.y).toMatchObject({
+            min: -10, max: 10, title: { text: 'Temperatur (°C)' }
+        });
+    });
+
+    test('fills only frost minima solid blue and uses a light legend swatch', () => {
+        document.body.innerHTML = '<canvas id="temp-plot"></canvas>';
+        plotDailyTemps(['2026-11-24', '2026-11-25', '2026-11-26'], [4, 5, 6], null, [-0.1, 0, 0.1]);
+        const minima = lastChartConfig.data.datasets[1];
+        expect(minima.backgroundColor).toBe('rgba(0, 0, 255, 0.2)');
+        expect(minima.pointBackgroundColor({ raw: -0.1 })).toBe('blue');
+        expect(minima.pointBackgroundColor({ raw: 0 })).toBe('rgba(0, 0, 255, 0.2)');
+        expect(minima.pointBackgroundColor({ raw: 0.1 })).toBe('rgba(0, 0, 255, 0.2)');
+        expect(minima.pointBorderColor({ raw: -0.1 })).toBe('blue');
+        expect(minima.pointBorderColor({ raw: 0 })).toBe('#8080ff');
+        expect(minima.pointBorderColor({ raw: 0.1 })).toBe('#8080ff');
+        expect(minima.borderColor).toBe('blue');
+        expect(lastChartConfig.data.datasets[0].backgroundColor).toBe('rgba(20, 60, 60, 0.2)');
+    });
+
+    test('changes line color exactly at zero between positive and negative temperatures', () => {
+        document.body.innerHTML = '<canvas id="temp-plot"></canvas>';
+        plotDailyTemps(['2026-11-25', '2026-11-26'], [4, 5], null, [2, -3]);
+        const gradient = { addColorStop: jest.fn() };
+        const chart = {
+            ctx: { createLinearGradient: jest.fn(() => gradient) },
+            chartArea: { top: 20, bottom: 220 },
+            scales: { y: { getPixelForValue: jest.fn(() => 100) } }
+        };
+        const color = lastChartConfig.data.datasets[1].segment.borderColor;
+        expect(color({ chart })).toBe(gradient);
+        expect(chart.scales.y.getPixelForValue).toHaveBeenCalledWith(0);
+        expect(chart.ctx.createLinearGradient).toHaveBeenCalledWith(0, 20, 0, 220);
+        expect(gradient.addColorStop.mock.calls).toEqual([
+            [0, '#8080ff'], [0.4, '#8080ff'], [0.4, 'blue'], [1, 'blue']
+        ]);
+        chart.scales.y.getPixelForValue.mockReturnValue(240);
+        expect(color({ chart })).toBe('#8080ff');
+        chart.scales.y.getPixelForValue.mockReturnValue(0);
+        expect(color({ chart })).toBe('blue');
+        expect(chart.ctx.createLinearGradient).toHaveBeenCalledTimes(1);
+        expect(color({ chart: {} })).toBe('#8080ff');
     });
 });
 

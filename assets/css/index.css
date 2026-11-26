@@ -466,6 +466,21 @@
     height: clamp(320px, 55vh, 500px);
 }
 
+.temperature-controls {
+    margin-bottom: 10px;
+}
+
+.temperature-controls button {
+    max-width: 100%;
+    cursor: pointer;
+}
+
+.temperature-controls button[aria-pressed="true"] {
+    background-color: #dbeafe;
+    color: #0000aa;
+    border-color: blue;
+}
+
 .plot-export-actions {
     display: none;
     flex-wrap: wrap;
@@ -581,11 +596,13 @@
 }
 
 .date-navigation input,
+.date-navigation select,
 .date-navigation button {
     margin-top: 0;
 }
 
-.date-navigation-actions {
+.date-navigation-actions,
+.timeframe-selection {
     flex-wrap: wrap;
 }
 

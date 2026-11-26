@@ -160,6 +160,15 @@
                 <button id="datum-minus" type="button" aria-label="Vorheriger Tag">-</button>
                 <button id="datum-heute" type="button" aria-label="Heute anzeigen">heute</button>
               </div>
+              <div class="date-navigation-field timeframe-selection">
+                <label for="zeitraum">Darstellungszeitraum:</label>
+                <select id="zeitraum" name="zeitraum">
+                  <option value="7">1 Woche</option>
+                  <option value="14">2 Wochen</option>
+                  <option value="28">4 Wochen</option>
+                  <option value="ytd" selected>Seit Jahresanfang</option>
+                </select>
+              </div>
             </div>
             <span class="small-gray-text">
               Hinweis: benutze die "+" und "-" Taste auf der Tastatur oder Numpad
@@ -175,13 +184,6 @@
           <div id="legend-location-label" class="legend-location-label" tabindex="0"></div>
           <div class="plot-container" id="gts-plot-container">
             <div class="input-group">
-              <label for="zeitraum">Darstellungs Zeitraum:</label>
-            <select id="zeitraum" name="zeitraum">
-              <option value="7">1 Woche</option>
-              <option value="14">2 Wochen</option>
-              <option value="28">4 Wochen</option>
-              <option value="ytd" selected>Seit Jahresanfang</option>
-            </select>
             <label class="prediction-plot-control">
               <input type="checkbox" id="show-gts-prediction" checked />
               Prädiktion anzeigen (gestrichelt)
@@ -248,7 +250,15 @@
             <button id="toggle-temp-plot" aria-expanded="false" aria-controls="temp-plot-container">Diagramm (Tagesmitteltemperaturen) anzeigen</button>
           </h2>
           <div class="plot-container" id="temp-plot-container">
-            <canvas id="temp-plot"></canvas>
+            <div class="temperature-controls">
+              <button id="toggle-minimum-temperature" type="button" aria-pressed="false" aria-controls="temp-plot">
+                Tagesminimaltemperaturen einblenden
+              </button>
+              <p id="minimum-temperature-status" role="status" hidden></p>
+            </div>
+            <div class="plot-wrapper">
+              <canvas id="temp-plot"></canvas>
+            </div>
           </div>
           <div class="plot-export-actions" id="temp-export-actions">
             <label for="temperature-export-format">Exportformat:</label>
