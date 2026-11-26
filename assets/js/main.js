@@ -159,6 +159,8 @@ let ergebnisTextEl = null;
 let gtsYearRange = 1;
 let gtsRange20Active = false;
 let gtsColorScheme = "queen";
+let showMinimumTemps = false;
+let minimumTempsManuallyChanged = false;
 let lastNarrowLayout = null;
 let comparisonActive = false;
 let refreshTabTooltips = () => {};
@@ -1722,7 +1724,8 @@ document.addEventListener('DOMContentLoaded', () => {
     locationNameOutput,
     getViewSettings: () => ({
       yearRange: getEffectiveGtsYearRange(),
-      colorScheme: gtsColorScheme
+      colorScheme: gtsColorScheme,
+      showMinimumTemps
     })
   });
 
@@ -1767,7 +1770,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // IMPORTANT: Regardless of whether we have a last location or not, run the logic once
   // so that the Imkerliche Information is immediately computed.
-  plotUpdater.run();
+  plotUpdater.run().then((recommendation) => {
+    if (!recommendation?.date || showMinimumTemps || minimumTempsManuallyChanged) {
+      return;
+    }
+    setPlotVisibility(gtsPlotContainer.classList.contains('visible'), true);
+    updateActiveLocationUiState({ tempPlotVisible: true });
+    document.getElementById('toggle-minimum-temperature')?.click();
+  }).catch((error) => {
+    console.error('[temperature] Could not initialize the frost temperature view.', error);
+  });
   if (getLocationsInOrder().length > 1) {
     refreshAllLocationCalculations();
   }
@@ -1787,6 +1799,18 @@ document.addEventListener('DOMContentLoaded', () => {
  * Attach event listeners (only if DOM elements exist).
  */
 function setupEventListeners() {
+  const minimumTemperatureButton = document.getElementById('toggle-minimum-temperature');
+  if (minimumTemperatureButton) {
+    minimumTemperatureButton.addEventListener('click', () => {
+      minimumTempsManuallyChanged = true;
+      showMinimumTemps = !showMinimumTemps;
+      minimumTemperatureButton.setAttribute('aria-pressed', String(showMinimumTemps));
+      minimumTemperatureButton.textContent = showMinimumTemps
+        ? 'Tagesminimaltemperaturen ausblenden'
+        : 'Tagesminimaltemperaturen einblenden';
+      plotUpdater.run();
+    });
+  }
   let releaseMapDialogFocus = null;
   let resizeTimer = null;
   window.addEventListener("resize", () => {

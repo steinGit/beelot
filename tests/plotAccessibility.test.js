@@ -90,3 +90,33 @@ test("keeps disclosure states accurate when entering and leaving comparison mode
       .toBe(String(panel.classList.contains("visible") && panel.style.display !== "none"));
   }
 });
+
+test("keeps the shared timeframe before both plots and usable while GTS is hidden", async () => {
+  seedLocations(false, true);
+  await loadMain();
+  const { PlotUpdater } = await import("../assets/js/plotUpdater.js");
+  const updater = PlotUpdater.mock.results.at(-1).value;
+  const initialRuns = updater.run.mock.calls.length;
+  const timeframe = document.getElementById("zeitraum");
+  const gtsPanel = document.getElementById("gts-plot-container");
+  const temperaturePanel = document.getElementById("temp-plot-container");
+
+  expect(document.querySelectorAll("#zeitraum")).toHaveLength(1);
+  expect(timeframe.labels[0].textContent).toBe("Darstellungszeitraum:");
+  expect(timeframe.closest(".date-navigation")).not.toBeNull();
+  expect(timeframe.closest(".plot-container")).toBeNull();
+  expect(timeframe.compareDocumentPosition(document.getElementById("toggle-gts-plot"))
+    & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(gtsPanel.classList.contains("visible")).toBe(false);
+  expect(temperaturePanel.classList.contains("visible")).toBe(true);
+
+  timeframe.focus();
+  expect(document.activeElement).toBe(timeframe);
+  timeframe.value = "14";
+  timeframe.dispatchEvent(new Event("change", { bubbles: true }));
+  expect(updater.run).toHaveBeenCalledTimes(initialRuns + 1);
+  expect(gtsPanel.classList.contains("visible")).toBe(false);
+  expect(temperaturePanel.classList.contains("visible")).toBe(true);
+  const state = JSON.parse(localStorage.getItem("beelotLocations"));
+  expect(state.locations[state.activeId].ui.zeitraum).toBe("14");
+});

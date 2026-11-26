@@ -164,7 +164,7 @@ test('shares the frost reminder with hints and does not change GTS values', asyn
   const reminder = { date: '2025-01-02', firstFrostDate: '2024-12-12', lastFrostDate: '2024-12-14', daysUntil: 0 };
   loadWinterTreatmentRecommendation.mockResolvedValue(reminder);
   fetchHistoricalData.mockResolvedValue(weather(10));
-  await updater.run();
+  expect(await updater.run()).toEqual(reminder);
   expect(loadWinterTreatmentRecommendation).toHaveBeenCalledWith(
     48, 9, new Date(2025, 0, 2), expect.any(Object), expect.any(Date)
   );
@@ -198,7 +198,7 @@ test('a stale frost response cannot replace the hints of another location', asyn
   await updater.run();
   const displayed = document.body.innerHTML;
   pending.resolve({ date: '2025-01-02', daysUntil: 0 });
-  await oldRun;
+  expect(await oldRun).toBeUndefined();
   expect(updateHinweisSection).toHaveBeenCalledTimes(1);
   expect(document.body.innerHTML).toBe(displayed);
 });
@@ -251,6 +251,55 @@ test('a normal run stores calculations and displays both charts and hints', asyn
   expect(plotData).toHaveBeenCalledWith(result.filteredResults, { min: 0, max: 10 }, 'year', true);
   expect(plotDailyTemps).toHaveBeenCalledWith(result.temps.dates, [10, 10], { min: 10, max: 10 });
   expect(document.querySelector('#result').textContent).toContain('10.0');
+});
+
+test('loads optional minima for the selected window and includes frost in the axis range', async () => {
+  viewSettings.showMinimumTemps = true;
+  fetchHistoricalData.mockResolvedValueOnce(weather(10)).mockResolvedValueOnce({ daily: {
+    time: ['2025-01-02', '2025-01-01'], temperature_2m_min: [0, -4]
+  } });
+  await updater.run();
+  expect(fetchHistoricalData.mock.calls[1]).toEqual([
+    48, 9, new Date(2025, 0, 1), new Date(2025, 0, 2),
+    expect.any(Object), false, 'temperature_2m_min'
+  ]);
+  expect(plotDailyTemps).toHaveBeenCalledWith(
+    ['2025-01-01', '2025-01-02'], [10, 10], { min: -10, max: 10 }, [-4, 0]
+  );
+  expect(location(a).calculations.temps.values).toEqual([10, 10]);
+  expect(location(a).calculations.gtsResults.at(-1).gts).toBe(10);
+});
+
+test('leaves means and hints usable when optional minima fail', async () => {
+  viewSettings.showMinimumTemps = true;
+  document.querySelector('#temp').insertAdjacentHTML('beforeend', '<p id="minimum-temperature-status" hidden></p>');
+  fetchHistoricalData.mockResolvedValueOnce(weather(10)).mockRejectedValueOnce(new Error('No minima'));
+  await updater.run();
+  expect(plotDailyTemps).toHaveBeenCalledWith(
+    ['2025-01-01', '2025-01-02'], [10, 10], { min: 10, max: 10 }
+  );
+  expect(document.getElementById('minimum-temperature-status').hidden).toBe(false);
+  expect(document.querySelector('.hinweis-section').textContent).toBe('10');
+});
+
+test('turning minima off during their request prevents a stale curve from appearing', async () => {
+  const pending = deferred(), started = deferred();
+  viewSettings.showMinimumTemps = true;
+  fetchHistoricalData.mockResolvedValueOnce(weather(10)).mockImplementationOnce(() => {
+    started.resolve();
+    return pending.promise;
+  }).mockResolvedValue(weather(10));
+  const oldRun = updater.run();
+  await started.promise;
+  viewSettings.showMinimumTemps = false;
+  await updater.run();
+  pending.resolve({ daily: {
+    time: ['2025-01-01', '2025-01-02'], temperature_2m_min: [-4, -3]
+  } });
+  await oldRun;
+  expect(plotDailyTemps).toHaveBeenCalledTimes(1);
+  expect(plotDailyTemps.mock.calls[0]).toHaveLength(3);
+  expect(updateHinweisSection).toHaveBeenCalledTimes(1);
 });
 
 test('a trailing missing historical temperature is repaired with recent data', async () => {

@@ -56,6 +56,25 @@ const isSmallMobileLayout = () => (
     && window.matchMedia("(max-width: 360px)").matches
 );
 
+const MINIMUM_TEMPERATURE_LIGHT_BLUE = '#8080ff';
+
+/** Color the temperature curve at the exact zero crossing, including curved segments. */
+const minimumTemperatureLineColor = ({ chart }) => {
+    const { ctx, chartArea, scales } = chart;
+    if (!chartArea) return MINIMUM_TEMPERATURE_LIGHT_BLUE;
+    const { top, bottom } = chartArea;
+    const zeroY = scales.y.getPixelForValue(0);
+    if (zeroY >= bottom) return MINIMUM_TEMPERATURE_LIGHT_BLUE;
+    if (zeroY <= top) return 'blue';
+    const gradient = ctx.createLinearGradient(0, top, 0, bottom);
+    const crossing = (zeroY - top) / (bottom - top);
+    gradient.addColorStop(0, MINIMUM_TEMPERATURE_LIGHT_BLUE);
+    gradient.addColorStop(crossing, MINIMUM_TEMPERATURE_LIGHT_BLUE);
+    gradient.addColorStop(crossing, 'blue');
+    gradient.addColorStop(1, 'blue');
+    return gradient;
+};
+
 const COLOR_MAP = {
     blue: [0, 0, 255],
     red: [255, 0, 0],
@@ -381,7 +400,7 @@ export function plotData(results, yRange = null, colorScheme = "queen", predicti
 /**
  * Plot daily temps.
  */
-export function plotDailyTemps(dates, temps, yRange = null) {
+export function plotDailyTemps(dates, temps, yRange = null, minimumTemps = null) {
     const labels = dates.map(dStr => formatDayMonth(dStr));
 
     let yearLabel = '';
@@ -409,7 +428,19 @@ export function plotDailyTemps(dates, temps, yRange = null) {
                 tension: 0.1,
                 pointRadius: 5,
                 pointHoverRadius: 7
-            }]
+            }, ...(minimumTemps ? [{
+                label: `Tagesminimaltemperatur ${yearLabel}`,
+                data: minimumTemps,
+                borderColor: 'blue',
+                backgroundColor: 'rgba(0, 0, 255, 0.2)',
+                pointBackgroundColor: (context) => context.raw < 0 ? 'blue' : 'rgba(0, 0, 255, 0.2)',
+                pointBorderColor: (context) => context.raw < 0 ? 'blue' : MINIMUM_TEMPERATURE_LIGHT_BLUE,
+                segment: { borderColor: minimumTemperatureLineColor },
+                fill: false,
+                tension: 0.1,
+                pointRadius: 5,
+                pointHoverRadius: 7
+            }] : [])]
         },
         options: {
             animation: false,
@@ -422,7 +453,7 @@ export function plotDailyTemps(dates, temps, yRange = null) {
                     max: yRange ? yRange.max : undefined,
                     title: {
                         display: true,
-                        text: 'Tagesmitteltemperatur (°C)'
+                        text: minimumTemps ? 'Temperatur (°C)' : 'Tagesmitteltemperatur (°C)'
                     },
                     ticks: {
                         font: {

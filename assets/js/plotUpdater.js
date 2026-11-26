@@ -154,6 +154,7 @@ export class PlotUpdater {
       date: this.datumInput.value,
       yearRange: viewSettings.yearRange || 1,
       colorScheme: viewSettings.colorScheme || "queen",
+      showMinimumTemps: viewSettings.showMinimumTemps === true,
       predictionSettings: Object.freeze(loadPredictionSettings()),
       winterTreatmentEnabled: loadWinterTreatmentEnabled(),
       canDisplay: () => this.displayGeneration === generation,
@@ -269,7 +270,8 @@ export class PlotUpdater {
       if (!this.canDisplay()) return;
 
       // Step 15) Temp chart creation
-      this.step15CreateTemperatureChart(endDate);
+      await this.step15CreateTemperatureChart(endDate);
+      if (!this.canDisplay()) return;
 
       // Step 16) Update hints
       this.winterTreatment = null;
@@ -285,6 +287,7 @@ export class PlotUpdater {
       }
       if (!this.canDisplay()) return;
       await this.step16UpdateHinweisSection(gtsResults, endDate);
+      if (this.canDisplay()) return this.winterTreatment;
 
     } catch (err) {
       if (!this.canDisplay()) return;
@@ -1089,14 +1092,44 @@ export class PlotUpdater {
   /**
    * Step 15: Create the Temperature chart.
    */
-  step15CreateTemperatureChart(endDate) {
+  async step15CreateTemperatureChart(endDate) {
     if (this.tempPlotContainer.style.display === "none") {
       return;
     }
-    const tempStats = this.computeStatsFromValues(this.filteredTempsData);
+    const status = document.getElementById('minimum-temperature-status');
+    if (status) {
+      status.hidden = true;
+      status.textContent = '';
+    }
+    let minimumTemps = null;
+    if (this.request.showMinimumTemps) {
+      try {
+        const { recentStartDate } = this.step6ComputeFetchDates(endDate);
+        const weather = await fetchMergedWeatherData(
+          this.currentLat, this.currentLon, this.currentPlotStartDate, endDate,
+          new Date(Math.max(this.currentPlotStartDate.getTime(), recentStartDate.getTime())),
+          this.weatherCacheStore, new Date(), 'temperature_2m_min'
+        );
+        if (!this.canDisplay()) return;
+        const minimaByDate = new Map(weather.allDates.map((date, index) => [date, weather.allTemps[index]]));
+        minimumTemps = this.filteredTempsDates.map(date => minimaByDate.get(date) ?? null);
+      } catch (error) {
+        if (!this.canDisplay()) return;
+        console.warn('[temperature] Daily minima unavailable.', error);
+        if (status) {
+          status.textContent = 'Tagesminimaltemperaturen konnten nicht geladen werden. Bitte erneut versuchen.';
+          status.hidden = false;
+        }
+      }
+    }
+    const tempStats = this.computeStatsFromValues([
+      ...this.filteredTempsData, ...(minimumTemps || [])
+    ]);
     this.storeAxisStats("temp", endDate, tempStats);
     const yRange = this.computeGlobalYRange("temp", this.buildTempViewKey(endDate));
-    this.chartTemp = plotDailyTemps(this.filteredTempsDates, this.filteredTempsData, yRange);
+    this.chartTemp = minimumTemps
+      ? plotDailyTemps(this.filteredTempsDates, this.filteredTempsData, yRange, minimumTemps)
+      : plotDailyTemps(this.filteredTempsDates, this.filteredTempsData, yRange);
   }
 
   /**
@@ -1122,7 +1155,7 @@ export class PlotUpdater {
 
   buildTempViewKey(endDate) {
     const dateKey = endDate ? formatDateLocal(endDate) : (this.request.date || "");
-    return `${dateKey}|${this.request.timeframe}`;
+    return `${dateKey}|${this.request.timeframe}${this.request.showMinimumTemps ? '|minimum' : ''}`;
   }
 
   computeStatsFromValues(values) {
