@@ -1447,7 +1447,7 @@ function renderLocationTabs() {
     const syncPayload = getSyncPayload();
     createLocationEntry();
     applySyncToAllLocations(syncPayload);
-    window.location.reload();
+    showActiveLocation();
   });
   locationTabsContainer.appendChild(addTab);
 
@@ -1470,9 +1470,8 @@ function renderLocationTabs() {
         if (!confirmed) {
           return;
         }
-        const deleted = deleteLocationEntry(activeId);
-        if (deleted) {
-          window.location.reload();
+        if (deleteLocationEntry(activeId)) {
+          showActiveLocation();
         }
       });
     });
@@ -1516,10 +1515,6 @@ function switchLocation(locationId) {
   })) {
     return;
   }
-  if (comparisonActive) {
-    comparisonActive = false;
-    setComparisonMode(false);
-  }
   const currentLocation = getActiveLocation();
   if (currentLocation) {
     updateActiveLocationUiState({
@@ -1533,21 +1528,27 @@ function switchLocation(locationId) {
   }
 
   setActiveLocation(locationId);
-  debugEvent("location.switch", { site: locationId });
+  showActiveLocation();
+}
+
+// Adding and removing a site already selects its successor in the store.
+// Render it like a tab switch so only a new visit resets the date to today.
+function showActiveLocation() {
+  if (comparisonActive) {
+    comparisonActive = false;
+    setComparisonMode(false);
+  }
   const nextLocation = getActiveLocation();
   if (!nextLocation) {
     return;
   }
 
+  debugEvent("location.switch", { site: nextLocation.id });
   applyLocationState(nextLocation);
   renderLocationTabs();
 
-  if (locationPanel) {
-    locationPanel.setAttribute("aria-labelledby", `location-tab-${locationId}`);
-  }
-
   if (plotUpdater) {
-    plotUpdater.setLocationId(locationId);
+    plotUpdater.setLocationId(nextLocation.id);
     plotUpdater.run();
   }
   updateMobileLabels();
