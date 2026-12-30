@@ -51,7 +51,10 @@ export function computeStartDate(endDate, selection) {
  * @returns {Array<Object>} - Array of objects with 'date' and 'gts' properties.
  */
 export function calculateGTS(dates, values) {
-    let cumulativeSum = 0;
+    // Accumulate integer units to keep decimal ties stable (e.g. 0.3 × 0.75).
+    // Only round the reported sum to hundredths, never the running GTS.
+    const scale = 1000000;
+    let cumulativeUnits = 0;
     const results = [];
 
     const entryCount = Math.min(dates.length, values.length);
@@ -73,12 +76,12 @@ export function calculateGTS(dates, values) {
             val *= 0.75;
         }
 
-        cumulativeSum += val;
+        cumulativeUnits += Math.round(val * scale);
 
         // Append the cumulative sum for the current date
         results.push({
             date: formatDateLocal(currentDate),
-            gts: parseFloat(cumulativeSum.toFixed(2)), // Round to 2 decimal places
+            gts: Math.round(cumulativeUnits / (scale / 100)) / 100,
         });
     }
 

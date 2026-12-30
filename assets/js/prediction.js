@@ -1,4 +1,5 @@
 /** Predict future GTS from calendar-aligned increments of previous years. */
+import { t } from "./i18n.js";
 import { calculateGTS } from './logic.js';
 import {
     fetchHistoricalData,
@@ -25,19 +26,19 @@ export function predictGTS(gtsResults, endDate, historicalYears, settings) {
     const originKey = formatDateLocal(endDate);
     const origin = gtsResults.find(entry => entry.date === originKey);
     if (!origin || !Number.isFinite(origin.gts)) {
-        throw new Error('Für das Ausgangsdatum fehlt ein gültiger GTS-Wert.');
+        throw new Error(t('Für das Ausgangsdatum fehlt ein gültiger GTS-Wert.'));
     }
     const references = [];
     for (let offset = 1; offset <= historyYears; offset += 1) {
         const year = endDate.getFullYear() - offset;
         const curve = historicalYears.find(entry => entry.year === year)?.results;
         if (!Array.isArray(curve)) {
-            throw new Error(`Für die Prädiktion fehlen Wetterdaten aus ${year}.`);
+            throw new Error(t("Für die Prädiktion fehlen Wetterdaten aus {year}.", { year }));
         }
         const values = new Map(curve.map(entry => [entry.date, entry.gts]));
         const anchor = calendarValue(values, year, endDate);
         if (!Number.isFinite(anchor)) {
-            throw new Error(`Für die Prädiktion fehlt das Ausgangsdatum in ${year}.`);
+            throw new Error(t("Für die Prädiktion fehlt das Ausgangsdatum in {year}.", { year }));
         }
         references.push({ year, values, anchor });
     }
@@ -49,7 +50,7 @@ export function predictGTS(gtsResults, endDate, historicalYears, settings) {
         for (const reference of references) {
             const value = calendarValue(reference.values, reference.year, date);
             if (!Number.isFinite(value)) {
-                throw new Error(`Für die Prädiktion fehlen Tageswerte aus ${reference.year}.`);
+                throw new Error(t("Für die Prädiktion fehlen Tageswerte aus {year}.", { year: reference.year }));
             }
             const delta = value - reference.anchor;
             if (delta < -1e-9) throw new Error('Historische GTS-Werte sind nicht monoton.');
@@ -64,7 +65,7 @@ export function predictGTS(gtsResults, endDate, historicalYears, settings) {
 export async function loadGtsPrediction(lat, lon, gtsResults, endDate, settings, cacheStore = null, canContinue = () => true) {
     const normalized = normalizePredictionSettings(settings);
     if (endDate.getFullYear() - normalized.historyYears < HISTORICAL_DATA_START_YEAR) {
-        throw new Error(`Für J = ${normalized.historyYears} werden vollständige Vorjahre ab ${HISTORICAL_DATA_START_YEAR} benötigt.`);
+        throw new Error(t("Für J = {n} werden vollständige Vorjahre ab {year} benötigt.", { n: normalized.historyYears, year: HISTORICAL_DATA_START_YEAR }));
     }
     const historicalYears = [];
     // Sequential requests reuse full-year caches and avoid a burst of API calls.
@@ -78,7 +79,7 @@ export async function loadGtsPrediction(lat, lon, gtsResults, endDate, settings,
         mergeValidDailyTemperatures(byDate, weather);
         const missing = findFirstMissingTemperatureDate(byDate, start, end);
         if (missing) {
-            throw new Error(`Für die Prädiktion fehlen Wetterdaten vom ${formatDateLocal(missing)}.`);
+            throw new Error(t("Für die Prädiktion fehlen Wetterdaten vom {date}.", { date: formatDateLocal(missing) }));
         }
         const dates = Object.keys(byDate).sort();
         historicalYears.push({ year, results: calculateGTS(dates, dates.map(date => byDate[date])) });

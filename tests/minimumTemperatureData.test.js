@@ -85,3 +85,21 @@ test('rejects unsupported daily variables before requesting data', async () => {
         .rejects.toThrow('Unsupported temperature variable');
     expect(global.fetch).not.toHaveBeenCalled();
 });
+
+test.each([
+    ['past year', fetchHistoricalData, 2025],
+    ['current year', fetchHistoricalData, 2026],
+    ['recent', fetchRecentData, 2026]
+])('keeps nearby points distinct in the %s request and cache', async (_, request, year) => {
+    const day = new Date(year, 0, 1);
+    global.fetch = jest.fn(async url => responseFor(url, () => Number(new URL(url).searchParams.get('latitude'))));
+    localStorage.setItem('historical_50_-1_2025', JSON.stringify({
+        daily: { time: ['2025-01-01'], temperature_2m_mean: [0] }
+    }));
+    for (const lat of [50.00123, 50.00125, 50.00123]) {
+        const response = await request(lat, -1.003457, day, day);
+        expect(response.daily.temperature_2m_mean).toEqual([lat]);
+    }
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(new URL(global.fetch.mock.calls[0][0]).searchParams.get('longitude')).toBe('-1.00346');
+});

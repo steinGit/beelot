@@ -64,3 +64,14 @@ details[open] {
         overflow-wrap: anywhere;
     }
 }
+
+.faq-section:lang(en) img {
+    display: block;
+    max-width: min(100%, 600px);
+    height: auto;
+    margin: 0.6rem 0;
+}
+
+.faq-section:lang(en) li {
+    margin-bottom: 0.6rem;
+}

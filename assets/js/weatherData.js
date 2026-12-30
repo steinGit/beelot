@@ -3,6 +3,8 @@
  * Provides the shared historical and forecast merge path used by all views.
  */
 
+import { debugEvent } from "./debug.js";
+import { formatDateLocal } from "./utils.js";
 import {
   fetchHistoricalData,
   fetchRecentData,
@@ -54,6 +56,7 @@ export async function fetchMergedWeatherData(
     if (endDate < localToday) {
       throw error;
     }
+    debugEvent('weather.fallback', { site: cacheStore?.locationId, variable });
     historicalData = await fetchRecentData(
       lat,
       lon,
@@ -78,6 +81,9 @@ export async function fetchMergedWeatherData(
     : null;
 
   if (firstMissingDate) {
+    debugEvent('weather.repair', {
+      site: cacheStore?.locationId, variable, start: formatDateLocal(firstMissingDate)
+    });
     const recentData = await fetchRecentData(
       lat,
       lon,
@@ -93,6 +99,9 @@ export async function fetchMergedWeatherData(
 
   const unresolvedDate = findFirstMissingTemperatureDate(dataByDate, fetchStartDate, endDate);
   if (unresolvedDate) {
+    debugEvent('weather.incomplete', {
+      site: cacheStore?.locationId, variable, date: formatDateLocal(unresolvedDate)
+    });
     throw new OpenMeteoError(
       `Open-Meteo returned incomplete weather data from ${unresolvedDate.toISOString().slice(0, 10)}.`
     );

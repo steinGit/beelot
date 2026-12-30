@@ -3,6 +3,7 @@
  * Exports the currently visible Chart.js data as spreadsheet-compatible files.
  */
 
+import { t } from "./i18n.js";
 import { formatDateLocal, parseDateStringLocal } from "./utils.js";
 
 const UTF8_BOM = "\uFEFF";
@@ -136,12 +137,12 @@ function buildPlotRows(chart, workbookDates = false) {
     ["Line color", ...datasets.map((dataset) => serializeColor(dataset.borderColor))],
     ["Fill color", ...datasets.map((dataset) => serializeColor(dataset.backgroundColor))],
     ...(datasets.some(dataset => dataset.predictionStartDate) ? [[
-      "Prädiktion ab", ...datasets.map(dataset => dataset.predictionStartDate || "")
+      t("Prädiktion ab"), ...datasets.map(dataset => dataset.predictionStartDate || "")
     ]] : [])
   ];
   if (chart.beelotPlotType === "GTS") {
     const flags = getExtrapolationFlags(chart, datasets);
-    rows[0].push("Extrapoliert");
+    rows[0].push(t("Extrapoliert"));
     for (let rowIndex = 1; rowIndex < rows.length; rowIndex++) {
       rows[rowIndex].push(rowIndex <= labels.length ? flags[rowIndex - 1] : "");
     }
@@ -176,7 +177,7 @@ export function buildPlotFilename(plotType, exportFormat = "csv", now = new Date
   return `${timestamp}__beelot_plot_${plotType}.${exportFormat}`;
 }
 
-function downloadBlob(blob, filename, documentRef, urlApi) {
+export function downloadBlob(blob, filename, documentRef = document, urlApi = URL) {
   const url = urlApi.createObjectURL(blob);
   const link = documentRef.createElement("a");
   link.href = url;

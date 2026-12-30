@@ -292,6 +292,9 @@
 }
 
 .address-dialog {
+    max-height: 92dvh;
+    overflow: auto;
+    overflow-wrap: anywhere;
     width: min(92vw, 460px);
     background: #ffffff;
     border-radius: 10px;
@@ -331,7 +334,7 @@
 .address-choice-block {
     margin-top: 10px;
     display: grid;
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
 }
 
@@ -358,6 +361,14 @@
     color: var(--text-disabled-color);
     cursor: not-allowed;
     box-shadow: none;
+}
+
+#address-clear-btn {
+    margin-right: auto;
+    border: 0;
+    background: transparent;
+    text-decoration: underline;
+    cursor: pointer;
 }
 
 #address-apply-btn {

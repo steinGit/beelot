@@ -3,6 +3,8 @@
  * Displays user-facing availability information for external runtime services.
  */
 
+import { debugEvent } from "./debug.js";
+import { t } from "./i18n.js";
 export const SERVICE_IDS = Object.freeze({
   OPEN_METEO: "open-meteo",
   NOMINATIM: "nominatim",
@@ -11,10 +13,10 @@ export const SERVICE_IDS = Object.freeze({
 });
 
 export const SERVICE_MESSAGES = Object.freeze({
-  [SERVICE_IDS.OPEN_METEO]: "Wetterdaten über Open-Meteo sind derzeit nicht verfügbar.",
-  [SERVICE_IDS.NOMINATIM]: "Adressdienst Nominatim ist derzeit nicht verfügbar.",
-  [SERVICE_IDS.PHOTON]: "Zusätzlicher Adressdienst Photon ist derzeit nicht verfügbar.",
-  [SERVICE_IDS.OPEN_STREET_MAP]: "Kartenmaterial von OpenStreetMap ist derzeit nicht verfügbar."
+  [SERVICE_IDS.OPEN_METEO]: t("Wetterdaten über Open-Meteo sind derzeit nicht verfügbar."),
+  [SERVICE_IDS.NOMINATIM]: t("Adressdienst Nominatim ist derzeit nicht verfügbar."),
+  [SERVICE_IDS.PHOTON]: t("Zusätzlicher Adressdienst Photon ist derzeit nicht verfügbar."),
+  [SERVICE_IDS.OPEN_STREET_MAP]: t("Kartenmaterial von OpenStreetMap ist derzeit nicht verfügbar.")
 });
 
 const activeFailures = new Map();
@@ -42,7 +44,7 @@ function renderServiceFailures() {
 }
 
 export function getServiceMessage(service) {
-  return SERVICE_MESSAGES[service] || "Ein externer Dienst ist derzeit nicht verfügbar.";
+  return SERVICE_MESSAGES[service] || t("Ein externer Dienst ist derzeit nicht verfügbar.");
 }
 
 export function reportServiceFailure(service, source = service) {
@@ -50,6 +52,7 @@ export function reportServiceFailure(service, source = service) {
     console.error(`[externalServiceStatus] Unknown service: ${service}`);
     return;
   }
+  debugEvent("service.error", { service });
   activeFailures.set(source, service);
   renderServiceFailures();
 }

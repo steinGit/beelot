@@ -192,6 +192,7 @@ function normalizeUiState(value) {
   const ui = isRecord(value) ? value : {};
   const defaults = buildDefaultUiState();
   const address = isRecord(ui.address) ? ui.address : {};
+  const postalCode = sanitizeText(address.postalCode, "", 20).trim();
   const range = Number(ui.gtsYearRange);
   return {
     selectedDate: normalizeSelectedDate(ui.selectedDate),
@@ -205,6 +206,8 @@ function normalizeUiState(value) {
     tempPlotVisible: ui.tempPlotVisible === true,
     address: {
       street: sanitizeText(address.street),
+      ...(postalCode && { postalCode }),
+      ...(postalCode && address.postalCenter === true && { postalCenter: true }),
       city: sanitizeText(address.city),
       country: sanitizeText(address.country, defaults.address.country).trim()
         || defaults.address.country
@@ -546,6 +549,7 @@ export function clearAllLocationCaches() {
 
 export function createWeatherCacheStore(locationId) {
   return {
+    locationId,
     get(key) {
       const location = state.locations[locationId];
       if (!location) {

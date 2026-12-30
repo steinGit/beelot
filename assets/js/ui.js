@@ -3,6 +3,7 @@
  * UI-Interaktionen, DOM-Referenzen, Anzeigen/Verstecken von Elementen
  */
 
+import { t } from "./i18n.js";
 import {
   formatCoordinates,
   getActiveLocation,
@@ -92,7 +93,7 @@ function setMarkerForLocation(lat, lon) {
   if (marker) {
     map.removeLayer(marker);
   }
-  marker = L.marker([lat, lon]).addTo(map);
+  marker = L.marker([lat, lon], { alt: t("Standortmarkierung") }).addTo(map);
 }
 
 function clearMarkerSelection() {
@@ -170,10 +171,14 @@ export function initOrUpdateMap() {
       reportServiceFailure(SERVICE_IDS.OPEN_STREET_MAP, OPEN_STREET_MAP_SOURCE);
       return;
     }
-    map = L.map('map').setView([51.1657, 10.4515], 6);
+    map = L.map('map', { zoomControl: false }).setView([51.1657, 10.4515], 6);
+    L.control?.zoom({
+      zoomInTitle: t("Vergrößern"),
+      zoomOutTitle: t("Verkleinern")
+    }).addTo(map);
     mapTileLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
-      attribution: '© OpenStreetMap-Mitwirkende'
+      attribution: t('© OpenStreetMap-Mitwirkende')
     });
     if (typeof mapTileLayer.on === "function") {
       mapTileLayer.on("loading", () => {
@@ -201,7 +206,7 @@ export function initOrUpdateMap() {
         map.removeLayer(marker);
       }
       selectedLatLng = { lat: coordinates.lat, lng: coordinates.lon };
-      marker = L.marker(selectedLatLng).addTo(map);
+      marker = L.marker(selectedLatLng, { alt: t("Standortmarkierung") }).addTo(map);
     });
 
     map.on('moveend', () => {
@@ -253,6 +258,7 @@ export function saveMapSelection() {
     const activeLocation = getActiveLocation();
     if (activeLocation) {
       updateLocation(activeLocation.id, (location) => {
+        delete location.ui.address.postalCenter;
         location.coordinates = {
           lat: coordinates.lat,
           lon: coordinates.lon

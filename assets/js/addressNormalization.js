@@ -70,14 +70,30 @@ export function getCountryCodeForCountryName(value) {
   if (normalized === "Österreich") {
     return "at";
   }
-  return "";
+  const token = normalizeCountryToken(value);
+  if (["usa", "us", "united states", "united states of america", "vereinigte staaten"].includes(token)) {
+    return "us";
+  }
+  if (["uk", "gb", "united kingdom", "great britain", "großbritannien"].includes(token)) {
+    return "gb";
+  }
+  return /^[a-z]{2}$/.test(token) ? token : "";
 }
 
 export function normalizeAddressFormData(rawData = {}) {
+  let city = normalizeAddressField(rawData?.city);
+  let postalCode = normalizeAddressField(rawData?.postalCode).toUpperCase();
+  // Accept pasted "01067 Dresden" as well as a ZIP in the initially focused city field.
+  const combined = city.match(/^(\d{4,5}(?:-\d{4})?)(?:\s+(.+))?$/);
+  if (combined && !postalCode) {
+    postalCode = combined[1];
+    city = combined[2] || "";
+  }
   return {
-    street: normalizeAddressField(rawData.street),
-    city: normalizeAddressField(rawData.city),
-    country: normalizeCountryName(rawData.country)
+    street: normalizeAddressField(rawData?.street),
+    ...(postalCode && { postalCode }),
+    city,
+    country: normalizeCountryName(rawData?.country)
   };
 }
 
@@ -455,4 +471,58 @@ export function buildCanonicalAddressFromResult(result, fallback) {
     city: cityFromResult || normalizedFallback.city,
     country: normalizeCountryName(countryFromResult)
   };
+}
+
+function parseCoordinate(value) {
+  if (typeof value === "number") return value;
+  return Number(normalizeAddressField(value) || NaN);
+}
+
+function postalToken(value) {
+  return normalizeAddressField(value).toUpperCase().replace(/[\s-]/g, "");
+}
+
+// A postcode search can also return streets and settlements. Only a postcode
+// feature represents the area itself. Never substitute a nearby house for it.
+export async function resolvePostalAddress(address, search) {
+  const { postalCode, street, city, country } = address;
+  const countryCode = getCountryCodeForCountryName(country);
+  const searchCode = countryCode === "us" && /^\d{5}-\d{4}$/.test(postalCode)
+    ? postalCode.slice(0, 5) : postalCode;
+  const candidates = async (center) => {
+    const results = await search(center ? { postalCode: searchCode } : { postalCode: searchCode, city, street });
+    const choices = new Map();
+    for (const result of results) {
+      const details = result?.address;
+      const isPostal = [result?.type, result?.addresstype].some(type =>
+        ["postcode", "postal_code", "postalcode"].includes(type)
+      );
+      if (!result || isPostal !== center) continue;
+      if (!center && !(details?.road || details?.house_number || result.category === "highway")) continue;
+      if (countryCode && details?.country_code && details.country_code !== countryCode) continue;
+      const code = details?.postcode || (isPostal && result.name);
+      if (!postalToken(code) || ![postalToken(searchCode), postalToken(postalCode)].includes(postalToken(code))) continue;
+
+      const lat = parseCoordinate(result.lat);
+      const lon = parseCoordinate(result.lon);
+      if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) continue;
+      const town = extractCityFromAddressObject(details);
+      const normalized = {
+        street: center ? "" : street,
+        city: town || (center ? "" : city),
+        country: normalizeCountryName(normalizeAddressField(details?.country) || country),
+        postalCode,
+        ...(center && { postalCenter: true })
+      };
+      const label = normalizeAddressField(result.display_name)
+        || [normalized.street, postalCode, town, country].filter(Boolean).join(", ");
+      choices.set(`${lat}|${lon}`, { lat, lon, label, normalized });
+    }
+    return Array.from(choices.values());
+  };
+
+  let matches = city && street ? await candidates(false) : [];
+  if (!matches.length) matches = await candidates(true);
+  if (matches.length > 1) return { ambiguous: matches, normalized: address };
+  return matches[0] || null;
 }

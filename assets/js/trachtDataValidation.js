@@ -37,6 +37,8 @@ export function normalizeTrachtData(value) {
       TS_start: start,
       TS_end: Math.max(start, end),
       plant: row.plant.slice(0, MAX_PLANT_NAME_LENGTH),
+      ...(typeof row.plantEn === "string" && row.plantEn.trim()
+        ? { plantEn: row.plantEn.slice(0, MAX_PLANT_NAME_LENGTH) } : {}),
       url: typeof row.url === "string" ? row.url.slice(0, MAX_URL_LENGTH) : ""
     }];
   });

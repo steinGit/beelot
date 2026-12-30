@@ -366,3 +366,8 @@ describe('calculateGTS with even larger dataset spanning Jan-March', () => {
 
     });
 });
+
+test('rounds half hundredths consistently without compounding daily rounding', () => {
+    const dates = ['2025-02-01', '2025-02-02', '2025-02-03'];
+    expect(calculateGTS(dates, [0.3, 0.3, 0.3]).map(p => p.gts)).toEqual([0.23, 0.45, 0.68]);
+});

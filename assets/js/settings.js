@@ -3,10 +3,48 @@
  * Funktionen für Settings
  */
 
+import { clearDebugLog, debugEnabled, readDebugLog, setDebugEnabled } from "./debug.js";
+import { downloadBlob } from "./plotExport.js";
+import { plantName } from "./plantNames.js";
+import { t, language } from "./i18n.js";
 import { clearAllLocationCaches } from "./locationStore.js";
 import { normalizeTrachtData } from "./trachtDataValidation.js";
 import { loadPredictionSettings, savePredictionSettings } from "./predictionSettings.js";
 import { loadWinterTreatmentEnabled, saveWinterTreatmentEnabled } from "./winterTreatment.js";
+
+const debugToggle = document.getElementById("debug-enabled");
+function refreshDebugSettings(failed = false) {
+  if (!debugToggle) return;
+  const count = readDebugLog().length;
+  debugToggle.checked = debugEnabled();
+  document.getElementById("debug-download").disabled = !count;
+  document.getElementById("debug-clear").disabled = !count;
+  document.getElementById("debug-status").textContent = failed
+    ? t("Debug-Protokoll nicht verfügbar. Bitte prüfe den Browserspeicher.")
+    : t("Gespeicherte Einträge: {count}", { count });
+}
+
+if (debugToggle) {
+  refreshDebugSettings();
+  window.addEventListener("pageshow", () => refreshDebugSettings());
+  window.addEventListener("storage", () => refreshDebugSettings());
+  debugToggle.addEventListener("change", () => {
+    refreshDebugSettings(!setDebugEnabled(debugToggle.checked));
+  });
+  document.getElementById("debug-download").addEventListener("click", () => {
+    const report = { schema: 1, exported: new Date().toISOString(), events: readDebugLog() };
+    const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
+    downloadBlob(blob, `beelot-debug-${Date.now()}.json`);
+  });
+  document.getElementById("debug-clear").addEventListener("click", () => {
+    try {
+      clearDebugLog();
+      refreshDebugSettings();
+    } catch {
+      refreshDebugSettings(true);
+    }
+  });
+}
 
 const winterTreatmentCheckbox = document.getElementById('winter-treatment-enabled');
 if (winterTreatmentCheckbox) {
@@ -57,7 +95,7 @@ function clearCache() {
   }
   legacyCacheKeys.forEach((key) => {
     localStorage.removeItem(key);
-    console.log(`[Clear Cache] Cleared legacy cache for key: ${key}`);
+    console.log("[Clear Cache] Cleared a legacy weather entry.");
   });
   console.log("[Clear Cache] Cache clearing complete.");
 }
@@ -70,6 +108,7 @@ if (clearLocalStorageButton) {
   clearLocalStorageButton.addEventListener("click", () => {
     console.log("[Clear Local Storage] Clearing all local storage...");
     localStorage.clear();
+    refreshDebugSettings();
     console.log("[Clear Local Storage] Local storage cleared.");
   });
 }
@@ -119,6 +158,8 @@ export function populateTrachtTable(data) {
   tbody.innerHTML = "";
 
   data.forEach((row, idx) => {
+    const plant = plantName(row);
+    const n = idx + 1;
     const tr = document.createElement("tr");
     tr.className = row.active ? "row-active" : "row-inactive";
 
@@ -128,7 +169,7 @@ export function populateTrachtTable(data) {
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
     checkbox.checked = row.active;
-    checkbox.setAttribute("aria-label", `Aktiv, Zeile ${idx + 1}: ${row.plant}`);
+    checkbox.setAttribute("aria-label", t("Aktiv, Zeile {n}: {plant}", { n, plant }));
     checkbox.addEventListener("click", () => toggleActive(idx));
     const checkboxLabel = document.createElement("label");
     checkboxLabel.appendChild(checkbox);
@@ -142,7 +183,7 @@ export function populateTrachtTable(data) {
     startInput.type = "text";
     startInput.value = row.TS_start;
     startInput.maxLength = 4;
-    startInput.setAttribute("aria-label", `Temperatursumme Start, Zeile ${idx + 1}: ${row.plant}`);
+    startInput.setAttribute("aria-label", t("Temperatursumme Start, Zeile {n}: {plant}", { n, plant }));
     startInput.style.textAlign = "right";
     startInput.style.border = "none";
     startInput.style.backgroundColor = row.active ? "#ffffc0" : "#C0C0C0";
@@ -157,7 +198,7 @@ export function populateTrachtTable(data) {
     endInput.type = "text";
     endInput.value = row.TS_end;
     endInput.maxLength = 4;
-    endInput.setAttribute("aria-label", `Temperatursumme Ende, Zeile ${idx + 1}: ${row.plant}`);
+    endInput.setAttribute("aria-label", t("Temperatursumme Ende, Zeile {n}: {plant}", { n, plant }));
     endInput.style.textAlign = "right";
     endInput.style.border = "none";
     endInput.style.backgroundColor = row.active ? "#ffffc0" : "#C0C0C0";
@@ -170,8 +211,8 @@ export function populateTrachtTable(data) {
     tdPlant.className = "plant-cell";
     const plantInput = document.createElement("input");
     plantInput.type = "text";
-    plantInput.value = row.plant;
-    plantInput.setAttribute("aria-label", `Pflanze, Zeile ${idx + 1}`);
+    plantInput.value = plant;
+    plantInput.setAttribute("aria-label", t("Pflanze, Zeile {n}", { n }));
     plantInput.style.width = "100%";
     plantInput.style.border = "none";
     plantInput.style.backgroundColor = "transparent";
@@ -185,8 +226,8 @@ export function populateTrachtTable(data) {
     const deleteButton = document.createElement("button");
     deleteButton.type = "button";
     deleteButton.className = "delete-row-button";
-    deleteButton.textContent = "Löschen";
-    deleteButton.setAttribute("aria-label", `${row.plant} löschen, Zeile ${idx + 1}`);
+    deleteButton.textContent = t("Löschen");
+    deleteButton.setAttribute("aria-label", t("{plant} löschen, Zeile {n}", { n, plant }));
     deleteButton.addEventListener("click", () => deleteRow(idx));
     tdTrash.appendChild(deleteButton);
     tr.appendChild(tdTrash);
@@ -196,7 +237,7 @@ export function populateTrachtTable(data) {
     const urlInput = document.createElement("input");
     urlInput.type = "text";
     urlInput.value = row.url || "";
-    urlInput.setAttribute("aria-label", `URL, Zeile ${idx + 1}: ${row.plant}`);
+    urlInput.setAttribute("aria-label", t("URL, Zeile {n}: {plant}", { n, plant }));
     urlInput.style.width = "100%";
     urlInput.style.border = "none";
     urlInput.style.backgroundColor = "transparent";
@@ -269,7 +310,12 @@ function updateEnd(idx, value) {
  */
 function updatePlant(idx, value) {
   const data = getTrachtData();
-  data[idx].plant = value;
+  if (language === "en") {
+    data[idx].plantEn = value;
+    if (data[idx].plant === "Neue Pflanze") data[idx].plant = value;
+  } else {
+    data[idx].plant = value;
+  }
   saveTrachtData(data);
 }
 
@@ -312,7 +358,7 @@ function addTrachtRow() {
  * Resets to defaultTrachtData
  */
 async function resetTrachtData() {
-  if (!confirm("Willst du wirklich alles zurücksetzen?")) return;
+  if (!confirm(t("Willst du wirklich alles zurücksetzen?"))) return;
   try {
     // Reload defaults to avoid stale module cache after edits.
     const module = await import(`./tracht_data.js?ts=${Date.now()}`);
