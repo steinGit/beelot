@@ -103,3 +103,81 @@ test.each([
     expect(global.fetch).toHaveBeenCalledTimes(2);
     expect(new URL(global.fetch.mock.calls[0][0]).searchParams.get('longitude')).toBe('-1.00346');
 });
+
+describe('archive and forecast date boundaries', () => {
+    const start = new Date(2026, 0, 1);
+    const end = new Date(2026, 11, 31);
+    const recent = new Date(2026, 11, 1);
+    const ranges = () => global.fetch.mock.calls.map(([url]) => {
+        const { pathname, searchParams } = new URL(url);
+        return [pathname, searchParams.get('start_date'), searchParams.get('end_date')];
+    });
+
+    function simulateArchive(limit) {
+        global.fetch = jest.fn(async url => {
+            const { pathname, searchParams } = new URL(url);
+            if (pathname === '/v1/era5' && searchParams.get('end_date') > limit) {
+                return {
+                    ok: false, status: 400,
+                    json: async () => ({ reason: "Parameter 'end_date' is out of allowed range from 1940-01-01 to " + limit })
+                };
+            }
+            if (pathname === '/v1/forecast' && searchParams.get('start_date') < '2026-10-01') {
+                return { ok: false, status: 400 };
+            }
+            return responseFor(url, () => pathname === '/v1/era5' ? 5 : 4.7);
+        });
+    }
+
+    test.each(['temperature_2m_mean', 'temperature_2m_min'])('uses the UTC archive day before UTC midnight for %s', async variable => {
+        // Berlin is already on December 31. Request dates are local calendar dates.
+        const now = new Date('2026-12-30T23:15:00Z');
+        jest.setSystemTime(now);
+        simulateArchive('2026-12-30');
+        const args = [48, 9, start, end, recent, null, now, variable];
+        const weather = await fetchMergedWeatherData(...args);
+        expect(weather.allDates).toHaveLength(365);
+        expect(weather.allTemps).toEqual([...Array(364).fill(5), 4.7]);
+        expect(await fetchMergedWeatherData(...args)).toEqual(weather);
+        expect(ranges()).toEqual([
+            ['/v1/era5', '2026-01-01', '2026-12-30'],
+            ['/v1/forecast', '2026-12-31', '2026-12-31']
+        ]);
+        expect(global.fetch.mock.calls.every(([url]) => new URL(url).searchParams.get('daily') === variable)).toBe(true);
+        jest.setSystemTime(new Date('2026-12-31T12:00:00Z'));
+        simulateArchive('2026-12-31');
+        const updated = await fetchMergedWeatherData(48, 9, start, end, recent, null, new Date(), variable);
+        expect(updated.allTemps.at(-1)).toBe(5);
+        expect(updated.provisional).toBe(false);
+        expect(ranges()).toEqual([['/v1/era5', '2026-01-01', '2026-12-31']]);
+    });
+
+    test('respects an earlier end date returned by the archive and keeps the accepted days', async () => {
+        jest.setSystemTime(new Date('2026-12-31T12:00:00Z'));
+        simulateArchive('2026-12-29');
+        const weather = await fetchMergedWeatherData(48, 9, start, end, recent);
+        expect(weather.allTemps).toEqual([...Array(363).fill(5), 4.7, 4.7]);
+        expect(ranges()).toEqual([
+            ['/v1/era5', '2026-01-01', '2026-12-31'],
+            ['/v1/era5', '2026-01-01', '2026-12-29'],
+            ['/v1/forecast', '2026-12-30', '2026-12-31']
+        ]);
+    });
+
+    test('on January 1 before UTC midnight only the new day is needed', async () => {
+        jest.setSystemTime(new Date('2026-12-31T23:15:00Z'));
+        simulateArchive('2026-12-31');
+        const first = new Date(2027, 0, 1);
+        const weather = await fetchMergedWeatherData(48, 9, first, first, first);
+        expect(weather.allDates).toEqual(['2027-01-01']);
+        expect(weather.allTemps).toEqual([4.7]);
+        expect(ranges()).toEqual([['/v1/forecast', '2027-01-01', '2027-01-01']]);
+    });
+
+    test('a genuine archive failure never requests a full year from the forecast API', async () => {
+        jest.setSystemTime(new Date('2026-12-31T12:00:00Z'));
+        global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 503 });
+        await expect(fetchMergedWeatherData(48, 9, start, end, recent)).rejects.toMatchObject({ name: 'OpenMeteoError' });
+        expect(ranges()).toEqual([['/v1/era5', '2026-01-01', '2026-12-31']]);
+    });
+});

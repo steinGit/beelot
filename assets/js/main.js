@@ -1142,6 +1142,9 @@ async function refreshAllLocationCalculations() {
         await buildComparisonSeriesForLocation(location, endDate, selection, true);
       })
     );
+    if (!comparisonActive && datumInput.value === formatDateLocal(endDate)) {
+      plotUpdater.refreshLocationComparison(endDate);
+    }
     clearWeatherServiceStatusMessage();
   } catch (error) {
     if (isOpenMeteoError(error)) {

@@ -143,6 +143,25 @@ describe("location GTS comparison", () => {
     expect((await compare(second)).find(line => line.includes("North"))).toContain("7 Tage");
   });
 
+  test("adds late weather results without repeating the year comparison or updating another date", async () => {
+    updater.setLocationId(first.id);
+    updater.getCachedMultiYearData.mockReturnValue([
+      { year: 2025, labels: ["15.3", "16.3"], gtsValues: [90, 100] }
+    ]);
+    setCurve(second, "South", [["2026-03-29", 101]]);
+    await updater.step14bUpdateGtsComparison();
+    const result = document.querySelector("#gts-year-comparison");
+    expect(result.textContent).toContain("Gegenüber 2025");
+    expect(result.textContent).not.toContain("South");
+    setCurve(second, "South", [[end, 120]]);
+    updater.refreshLocationComparison(new Date(2026, 2, 29));
+    expect(result.textContent).not.toContain("South");
+    updater.refreshLocationComparison(updater.currentEndDate);
+    expect(result.textContent).toContain("South");
+    expect(result.textContent.match(/Gegenüber 2025/g)).toHaveLength(1);
+    expect(updater.getCachedMultiYearData).toHaveBeenCalledTimes(1);
+  });
+
   test("excludes stale curves without a value on the selected day", async () => {
     setCurve(second, "South", [["2026-03-28", 101], ["2026-03-29", 110]]);
     expect((await compare(first)).join("")).not.toContain("South");

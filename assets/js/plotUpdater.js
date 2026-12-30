@@ -204,7 +204,7 @@ export class PlotUpdater {
         forecastDays: this.request.predictionSettings?.horizonDays
       });
       // Step 7) fetch data
-      const { allDates, allTemps } = await this.step7FetchAllData(
+      const { allDates, allTemps, provisional } = await this.step7FetchAllData(
         lat, lon, fetchStartDate, endDate, recentStartDate
       );
       clearServiceFailure(OPEN_METEO_SOURCE);
@@ -242,7 +242,7 @@ export class PlotUpdater {
       if (!this.canDisplay()) return;
 
       // Step 12) Update text
-      this.step12UpdateErgebnisText(gtsResults, endDate);
+      this.step12UpdateErgebnisText(gtsResults, endDate, provisional);
 
       // Step 13) Destroy old charts
       this.step13DestroyOldCharts();
@@ -457,10 +457,10 @@ export class PlotUpdater {
    * @param {Date} fetchStartDate - Start date for fetching data.
    * @param {Date} endDate - End date for fetching data.
    * @param {Date} recentStartDate - Start date for recent data.
-   * @returns {Promise<Object>} - An object containing allDates and allTemps arrays.
+   * @returns {Promise<Object>} - Daily temperatures and their provisional status.
    */
   async step7FetchAllData(lat, lon, fetchStartDate, endDate, recentStartDate) {
-    const { allDates, allTemps } = await fetchMergedWeatherData(
+    const weather = await fetchMergedWeatherData(
       lat,
       lon,
       fetchStartDate,
@@ -469,11 +469,11 @@ export class PlotUpdater {
       this.weatherCacheStore
     );
 
-    if (allTemps.length === 0 && this.canDisplay()) {
+    if (weather.allTemps.length === 0 && this.canDisplay()) {
       alert(t("Keine Daten gefunden. Anderen Ort oder anderes Datum wählen."));
     }
 
-    return { allDates, allTemps };
+    return weather;
   }
 
   /**
@@ -564,8 +564,9 @@ export class PlotUpdater {
    * Step 12: Update the result text based on GTS results.
    * @param {Array<Object>} gtsResults - Array of GTS results.
    * @param {Date} endDate - End date for reference in messages.
+   * @param {boolean} provisional - Whether forecast data filled any gaps in this total.
    */
-  step12UpdateErgebnisText(gtsResults, endDate) {
+  step12UpdateErgebnisText(gtsResults, endDate, provisional = false) {
     // Use Intl.DateTimeFormat for stable long date output across browsers.
     const formattedDate = new Intl.DateTimeFormat(locale, {
       day: "2-digit",
@@ -597,6 +598,7 @@ export class PlotUpdater {
       <span style="font-weight: normal; color: #202020;"> ${betragenStr} </span>
       <span style="font-weight: bold; color: darkgreen;">${lastGTS.toLocaleString(locale, { useGrouping: false, minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
       <span class="gts-unit-tooltip" title="${t("Einheit der Grünland-Temperatur-Summe: Grad-Tage (°C·d)")}">°Cd</span>
+      ${provisional ? `<small>${t("(vorläufig, mit Vorhersagedaten)")}</small>` : ""}
       ${heuteButtonHtml}
       <span id="gts-year-comparison"></span>
     `;
@@ -795,15 +797,25 @@ export class PlotUpdater {
       comparisonHtml = `<span class="gts-comparison-spacer"></span><span class="gts-comparison">${sentence}</span>`;
     }
 
-    const lines = this.locationComparisonLines();
-    if (lines.length) {
-      comparisonHtml += `<span class="gts-comparison-spacer"></span><span class="gts-comparison"><strong>${t("GTS im Standortvergleich:")}</strong><br>${lines.join("<br>")}</span>`;
-    }
+    if (!this.canDisplay()) return;
+    comparisonEl.innerHTML = comparisonHtml ? `<br>${comparisonHtml}` : "";
+    const sites = document.createElement("span");
+    sites.id = "gts-location-comparison";
+    sites.dataset.date = formatDateLocal(this.currentEndDate);
+    sites.dataset.site = this.locationId;
+    comparisonEl.append(sites);
+    this.refreshLocationComparison(this.currentEndDate);
+  }
 
-    if (!comparisonHtml || !this.canDisplay()) {
-      return;
-    }
-    comparisonEl.innerHTML = `<br>${comparisonHtml}`;
+  // Background weather requests may finish after the active chart is drawn.
+  refreshLocationComparison(endDate) {
+    const sites = this.ergebnisTextEl?.querySelector("#gts-location-comparison");
+    if (!sites || sites.dataset.date !== formatDateLocal(endDate) || sites.dataset.site !== this.locationId) return;
+    const lines = this.locationComparisonLines(endDate);
+    const breakBefore = sites.previousElementSibling ? "" : "<br>";
+    sites.innerHTML = lines.length
+      ? `${breakBefore}<span class="gts-comparison-spacer"></span><span class="gts-comparison"><strong>${t("GTS im Standortvergleich:")}</strong><br>${lines.join("<br>")}</span>`
+      : "";
   }
 
   getCachedMultiYearData(viewKey) {
@@ -889,8 +901,8 @@ export class PlotUpdater {
     return Date.UTC(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate());
   }
 
-  locationComparisonLines() {
-    const date = formatDateLocal(this.currentEndDate);
+  locationComparisonLines(endDate) {
+    const date = formatDateLocal(endDate);
     const sites = getLocationsInOrder().flatMap(location => {
       const curve = location.calculations?.gtsResults;
       if (location.ui?.selectedDate !== date || !Array.isArray(curve)) return [];
@@ -935,7 +947,7 @@ export class PlotUpdater {
       );
       const reached = parseDateStringLocal(crossing?.date);
       if (!reached) continue;
-      const days = (this.getUtcDayStamp(this.currentEndDate) - this.getUtcDayStamp(reached)) / 86400000;
+      const days = (this.getUtcDayStamp(endDate) - this.getUtcDayStamp(reached)) / 86400000;
       debugEvent("comparison.result", {
         site: current.id, other: other.id, date, total: current.total, otherTotal: other.total,
         higher: higher.id, crossing: crossing.date, days

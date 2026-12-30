@@ -614,7 +614,9 @@
               BeeLot bezieht Tagesmitteltemperaturen für die Luft in 2 Metern Höhe
               von <a href="https://open-meteo.com">Open-Meteo</a>.
               Historische Werte kommen aus dem Wetterarchiv. Für die jüngsten Tage
-              können noch fehlende Archivwerte mit Daten der Forecast-API ergänzt werden.
+              ergänzt BeeLot fehlende Archivwerte mit Daten der Forecast-API.
+              Solange solche Werte in die GTS einfließen, ist die Summe als vorläufig gekennzeichnet.
+              Sobald beim nächsten Abruf Archivwerte vorliegen, verwendet BeeLot diese.
             </p>
             <p>
               Das Archiv verwendet Reanalysedaten, die Beobachtungen und Wettermodelle
@@ -1057,7 +1059,9 @@
             <details>
               <summary>Where does the weather data come from?</summary>
               <p><a href="https://open-meteo.com">Open-Meteo</a> supplies daily mean air temperatures
-                at two metres above ground. Recent values missing from the archive may come from its forecast API.</p>
+                at two metres above ground. BeeLot fills recent gaps in the archive with data from the forecast API.
+                The GTS is marked as provisional while it includes these values. BeeLot replaces them
+                with archive values when they become available on a subsequent request.</p>
               <p>Historical reanalysis combines observations and weather models to calculate values for your location.
                 You do not need a weather station at the apiary. See the
                 <a href="https://open-meteo.com/en/docs/historical-weather-api">Open-Meteo documentation</a>.</p>

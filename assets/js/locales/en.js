@@ -209,6 +209,7 @@ export const messages = {
   "am": "on",
   "beträgt": "is",
   "betrug": "was",
+  "(vorläufig, mit Vorhersagedaten)": "(provisional, includes forecast data)",
   "Einheit der Grünland-Temperatur-Summe: Grad-Tage (°C·d)": "Grassland temperature sum unit: degree days (°C·d)",
   "Gegenüber": "Compared with",
   "gegenüber": "compared with",

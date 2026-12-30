@@ -213,7 +213,17 @@ async function loadWeather(type, lat, lon, start, end, cacheStore, variable, ful
             const response = await fetchWithTimeout(`${endpoint}?${params}`);
             status = response.status;
             if (!response.ok) {
-                throw new OpenMeteoError(`Open-Meteo error: ${status} ${response.statusText}`);
+                const error = new OpenMeteoError(`Open-Meteo error: ${status} ${response.statusText}`);
+                if (historical && status === 400) {
+                    // A rejected end_date can include a more restrictive server cutoff.
+                    // Keep the validated date only, never raw service error text.
+                    const body = await response.json().catch(() => null);
+                    const limit = typeof body?.reason === 'string'
+                        ? /'end_date' is out of allowed range from \d{4}-\d{2}-\d{2} to (\d{4}-\d{2}-\d{2})$/.exec(body.reason)
+                        : null;
+                    if (limit) error.archiveEnd = parseDateStringLocal(limit[1]);
+                }
+                throw error;
             }
             data = await response.json();
         }
@@ -238,7 +248,7 @@ async function loadWeather(type, lat, lon, start, end, cacheStore, variable, ful
  * @param {Date} end - End date.
  * @returns {Promise<Object>} - The fetched historical data.
  * @param {Object|null} cacheStore - Location-owned weather cache.
- * @param {boolean} allowForecastFallback - Permit recent data when today's archive fails.
+ * @param {boolean} allowForecastFallback - Permit a same-day forecast for direct callers.
  * @param {string} variable - Daily mean or minimum; each has independent cache keys.
  */
 export async function fetchHistoricalData(lat, lon, start, end, cacheStore = null, allowForecastFallback = true, variable = 'temperature_2m_mean') {
@@ -281,7 +291,7 @@ export async function fetchHistoricalData(lat, lon, start, end, cacheStore = nul
     } catch (error) {
         const today = new Date();
         today.setHours(0, 0, 0, 0);
-        if (allowForecastFallback && end >= today) {
+        if (allowForecastFallback && start >= today && end >= today) {
             debugEvent('weather.fallback', { site: cacheStore?.locationId, variable });
             return fetchRecentData(lat, lon, start, end, cacheStore, variable);
         }

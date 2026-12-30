@@ -341,7 +341,8 @@ test('a trailing missing historical temperature is repaired with recent data', a
   );
   expect(result).toEqual({
     allDates: historicalDates,
-    allTemps: [8, 10, 12]
+    allTemps: [8, 10, 12],
+    provisional: true
   });
 });
 
