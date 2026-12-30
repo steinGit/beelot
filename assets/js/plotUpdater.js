@@ -207,8 +207,8 @@ export class PlotUpdater {
       const { allDates, allTemps, provisional } = await this.step7FetchAllData(
         lat, lon, fetchStartDate, endDate, recentStartDate
       );
-      clearServiceFailure(OPEN_METEO_SOURCE);
-      if (this.ergebnisTextEl) {
+      if (this.canDisplay()) clearServiceFailure(OPEN_METEO_SOURCE);
+      if (this.canDisplay() && this.ergebnisTextEl) {
         this.ergebnisTextEl.classList.remove("service-error-text");
       }
       if (allDates.length === 0) return;
@@ -261,9 +261,22 @@ export class PlotUpdater {
       if (!this.canDisplay()) return;
 
       // Step 14) GTS chart creation
-      await this.step14CreateGTSChart(lat, lon, plotStartDate, endDate, filteredResults);
-      if (!this.canDisplay()) return;
-      await this.step14bUpdateGtsComparison();
+      let chartReady = false;
+      try {
+        await this.step14CreateGTSChart(lat, lon, plotStartDate, endDate, filteredResults);
+        if (!this.canDisplay()) return;
+        chartReady = true;
+        await this.step14bUpdateGtsComparison();
+      } catch (error) {
+        if (!isOpenMeteoError(error)) throw error;
+        if (!this.canDisplay()) return;
+        debugEvent("comparison.yearsUnavailable", { site: this.locationId });
+        if (!chartReady) {
+          await this.step14CreateGTSChart(lat, lon, plotStartDate, endDate, filteredResults, 1);
+        }
+        if (!this.canDisplay()) return;
+        this.renderComparisons(t("Für den Vergleich fehlen Wetterdaten der Vorjahre."));
+      }
       if (!this.canDisplay()) return;
 
       // Step 15) Temp chart creation
@@ -627,14 +640,14 @@ export class PlotUpdater {
    * @param {Date} plotStartDate - Start date for plotting.
    * @param {Date} endDate - End date for plotting.
    * @param {Array<Object>} filteredResults - Filtered GTS results.
+   * @param {number} yearRange - Number of years, falling back to one if reference data is missing.
    */
-  async step14CreateGTSChart(lat, lon, plotStartDate, endDate, filteredResults) {
+  async step14CreateGTSChart(lat, lon, plotStartDate, endDate, filteredResults, yearRange = this.request.yearRange) {
     const viewKey = this.buildGtsViewKey(endDate);
     if (this.gtsPlotContainer.style.display === "none") {
       return;
     }
 
-    const yearRange = this.request.yearRange;
     const predictionEnabled = this.request.predictionSettings?.showPrediction === true;
     const prediction = predictionEnabled ? this.prediction : null;
     const plottedResults = appendPrediction(filteredResults, prediction);
@@ -797,7 +810,12 @@ export class PlotUpdater {
       comparisonHtml = `<span class="gts-comparison-spacer"></span><span class="gts-comparison">${sentence}</span>`;
     }
 
-    if (!this.canDisplay()) return;
+    if (this.canDisplay()) this.renderComparisons(comparisonHtml);
+  }
+
+  renderComparisons(comparisonHtml) {
+    const comparisonEl = this.ergebnisTextEl?.querySelector("#gts-year-comparison");
+    if (!comparisonEl) return;
     comparisonEl.innerHTML = comparisonHtml ? `<br>${comparisonHtml}` : "";
     const sites = document.createElement("span");
     sites.id = "gts-location-comparison";

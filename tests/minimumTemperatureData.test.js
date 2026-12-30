@@ -104,6 +104,68 @@ test.each([
     expect(new URL(global.fetch.mock.calls[0][0]).searchParams.get('longitude')).toBe('-1.00346');
 });
 
+describe('current-year replay', () => {
+    const start = new Date(2026, 0, 1);
+    const replay = (end, cache = null, variable = 'temperature_2m_mean') =>
+        fetchMergedWeatherData(48, 9, start, end, start, cache, new Date(), variable);
+
+    test('plays March to October from one archive download and never leaks later values', async () => {
+        global.fetch = jest.fn(async url => responseFor(url, date => date === '2026-03-15' ? 0 : 7));
+        const first = await replay(new Date(2026, 2, 15));
+        expect(first.allDates.at(-1)).toBe('2026-03-15');
+        expect(first.allTemps.at(-1)).toBe(0);
+        global.fetch.mockRejectedValue(new Error('offline'));
+        for (const day of [new Date(2026, 2, 16), new Date(2026, 9, 19), new Date(2026, 2, 14)]) {
+            const result = await replay(day);
+            expect(result.allDates.at(-1)).toBe(formatDateLocal(day));
+            expect(result.provisional).toBe(false);
+        }
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+        expect(localStorage.length).toBe(1);
+    });
+
+    test('shares simultaneous downloads by variable, while caching each location independently', async () => {
+        global.fetch = jest.fn(async url => responseFor(url, (_, field) => field.endsWith('min') ? -2 : 8));
+        const { createWeatherCacheStore, createLocationEntry } = await import('../assets/js/locationStore.js');
+        const a = createLocationEntry().id;
+        const b = createLocationEntry().id;
+        const results = await Promise.all([a, b, a, b].map((id, i) =>
+            replay(new Date(2026, 2, 15 + i), createWeatherCacheStore(id))));
+        expect(results.map(r => r.allDates.length)).toEqual([74, 75, 76, 77]);
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+        for (const id of [a, b]) await replay(new Date(2026, 9, 19), createWeatherCacheStore(id));
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+        expect((await replay(new Date(2026, 9, 19), createWeatherCacheStore(a), 'temperature_2m_min')).allTemps.at(-1)).toBe(-2);
+        expect(global.fetch).toHaveBeenCalledTimes(2);
+    });
+
+    test('reuses a longer cached range from an earlier version without mixing points or minima', async () => {
+        const { createWeatherCacheStore, createLocationEntry } = await import('../assets/js/locationStore.js');
+        const cache = createWeatherCacheStore(createLocationEntry().id);
+        global.fetch = jest.fn(async url => responseFor(url, () => 6));
+        for (const month of [3, 5, 9]) {
+            await fetchHistoricalData(48, 9, start, new Date(2026, month, 20), cache);
+        }
+        await fetchHistoricalData(49, 9, start, new Date(2026, 9, 20), cache);
+        global.fetch.mockRejectedValue(new Error('offline'));
+        const weather = await replay(new Date(2026, 9, 19), cache);
+        expect(weather.allTemps).toEqual(Array(292).fill(6));
+        expect(global.fetch).toHaveBeenCalledTimes(4);
+        expect(cache.keys()).toHaveLength(2);
+        await expect(replay(new Date(2026, 9, 21), cache)).rejects.toMatchObject({ name: 'OpenMeteoError' });
+        await expect(replay(new Date(2026, 9, 19), cache, 'temperature_2m_min')).rejects.toMatchObject({ name: 'OpenMeteoError' });
+    });
+
+    test('retries failed downloads and refreshes the archive when its six-hour lifetime expires', async () => {
+        global.fetch = jest.fn(async url => responseFor(url, () => 10)).mockResolvedValueOnce({ ok: false, status: 429 });
+        await expect(replay(new Date(2026, 2, 15))).rejects.toMatchObject({ name: 'OpenMeteoError' });
+        await replay(new Date(2026, 2, 15));
+        jest.advanceTimersByTime(6 * 3600000);
+        await replay(new Date(2026, 2, 15));
+        expect(global.fetch).toHaveBeenCalledTimes(3);
+    });
+});
+
 describe('archive and forecast date boundaries', () => {
     const start = new Date(2026, 0, 1);
     const end = new Date(2026, 11, 31);

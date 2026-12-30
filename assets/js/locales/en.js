@@ -147,6 +147,7 @@ export const messages = {
   "Adresse konnte nicht verarbeitet werden.": "Could not process this address.",
   "Bitte einen Ort aus der Liste auswählen.": "Select a location from the list.",
   "Adresse in ausgewähltem Ort wird geprüft ...": "Checking the address in the selected town…",
+  "Für den Vergleich fehlen Wetterdaten der Vorjahre.": "Weather data for previous years is missing from the comparison.",
   "Wetterdaten über Open-Meteo sind derzeit nicht verfügbar.": "Weather data from Open-Meteo is currently unavailable.",
   "Adressdienst Nominatim ist derzeit nicht verfügbar.": "The Nominatim address service is currently unavailable.",
   "Zusätzlicher Adressdienst Photon ist derzeit nicht verfügbar.": "The additional Photon address service is currently unavailable.",

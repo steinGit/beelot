@@ -6,6 +6,7 @@
 import { debugEvent } from "./debug.js";
 import { formatDateLocal } from "./utils.js";
 import {
+  cachedArchiveEnd,
   fetchHistoricalData,
   fetchRecentData,
   findFirstMissingTemperatureDate,
@@ -42,9 +43,15 @@ export async function fetchMergedWeatherData(
   // Open-Meteo's archive can still be on yesterday's date after local midnight.
   // Convert the UTC calendar day to a local date, without shifting the requested days.
   const utcDay = new Date(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
-  const archiveEnd = endDate < utcDay ? endDate : utcDay;
+  // Use one year-to-date cache entry while stepping through the current year.
+  // Only the selected window can enter the forecast repair and calculation below.
+  const currentYear = fetchStartDate.getFullYear() === localToday.getFullYear();
+  const archiveStart = currentYear ? new Date(localToday.getFullYear(), 0, 1) : fetchStartDate;
+  const requiredEnd = new Date(Math.min(utcDay, endDate));
+  const cachedEnd = currentYear && cachedArchiveEnd(lat, lon, archiveStart, requiredEnd, cacheStore, variable);
+  const archiveEnd = currentYear ? cachedEnd || new Date(Math.min(utcDay, localToday)) : requiredEnd;
   const loadArchive = end => fetchHistoricalData(
-    lat, lon, fetchStartDate, end, cacheStore, false, variable
+    lat, lon, archiveStart, end, cacheStore, false, variable
   );
 
   let historicalData;

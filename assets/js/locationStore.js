@@ -550,6 +550,9 @@ export function clearAllLocationCaches() {
 export function createWeatherCacheStore(locationId) {
   return {
     locationId,
+    keys() {
+      return Object.keys(state.locations[locationId]?.cache.weather || {});
+    },
     get(key) {
       const location = state.locations[locationId];
       if (!location) {
@@ -562,9 +565,9 @@ export function createWeatherCacheStore(locationId) {
         location.cache.weather[key] = value;
       });
     },
-    remove(key) {
+    remove(...keys) {
       updateLocation(locationId, (location) => {
-        delete location.cache.weather[key];
+        for (const key of keys) delete location.cache.weather[key];
       });
     },
     clear() {

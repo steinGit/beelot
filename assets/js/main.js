@@ -998,7 +998,7 @@ function exportPlotData(canvasId, plotType, exportFormat) {
   }
 }
 
-async function buildComparisonSeriesForLocation(location, endDate, selection, updateStore = false) {
+async function buildComparisonSeriesForLocation(location, endDate, selection, generation) {
   if (!location || !location.coordinates) {
     return null;
   }
@@ -1022,7 +1022,7 @@ async function buildComparisonSeriesForLocation(location, endDate, selection, up
     cacheStore
   );
 
-  if (!allDates.length) {
+  if (!allDates.length || !comparisonRequestGuard.isCurrent(generation)) {
     return null;
   }
 
@@ -1038,13 +1038,11 @@ async function buildComparisonSeriesForLocation(location, endDate, selection, up
     return null;
   }
 
-  if (updateStore) {
-    updateLocation(location.id, (current) => {
-      current.calculations.gtsResults = gtsResults;
-      current.calculations.filteredResults = filteredResults;
-      current.calculations.lastGtsKey = `${formatDateLocal(endDate)}|${selection}`;
-    });
-  }
+  updateLocation(location.id, (current) => {
+    current.calculations.gtsResults = gtsResults;
+    current.calculations.filteredResults = filteredResults;
+    current.calculations.lastGtsKey = `${formatDateLocal(endDate)}|${selection}`;
+  });
 
   return {
     locationId: location.id,
@@ -1071,7 +1069,7 @@ async function renderComparisonPlot() {
     const selection = zeitraumSelect.value;
     const locations = getLocationsInOrder();
     const seriesResults = await Promise.all(
-      locations.map((location) => buildComparisonSeriesForLocation(location, endDate, selection, true))
+      locations.map((location) => buildComparisonSeriesForLocation(location, endDate, selection, renderGeneration))
     );
     if (!comparisonActive || !comparisonRequestGuard.isCurrent(renderGeneration)) {
       return;
@@ -1129,29 +1127,26 @@ async function refreshAllLocationCalculations() {
   }
   const selection = zeitraumSelect.value;
   const key = `${formatDateLocal(endDate)}|${selection}`;
-  const locations = getLocationsInOrder();
-  try {
-    await Promise.all(
-      locations.map(async (location) => {
-        if (!location.coordinates) {
-          return;
-        }
-        if (location.calculations && location.calculations.lastGtsKey === key) {
-          return;
-        }
-        await buildComparisonSeriesForLocation(location, endDate, selection, true);
-      })
-    );
-    if (!comparisonActive && datumInput.value === formatDateLocal(endDate)) {
-      plotUpdater.refreshLocationComparison(endDate);
+  const generation = comparisonRequestGuard.start();
+  const activeId = getActiveLocationId();
+  // PlotUpdater owns the active site's calculation and service status.
+  const others = getLocationsInOrder().filter(location =>
+    location.id !== activeId && location.coordinates && location.calculations?.lastGtsKey !== key
+  );
+  if (!others.length) return;
+  await Promise.all(others.map(async location => {
+    try {
+      await buildComparisonSeriesForLocation(location, endDate, selection, generation);
+    } catch (error) {
+      if (isOpenMeteoError(error)) {
+        debugEvent("comparison.weatherUnavailable", { site: location.id });
+        return;
+      }
+      console.error("[gts-refresh] Failed to refresh location data.", error);
     }
-    clearWeatherServiceStatusMessage();
-  } catch (error) {
-    if (isOpenMeteoError(error)) {
-      showWeatherServiceStatusMessage();
-      return;
-    }
-    console.error("[gts-refresh] Failed to refresh location data.", error);
+  }));
+  if (!comparisonActive && comparisonRequestGuard.isCurrent(generation) && datumInput.value === formatDateLocal(endDate)) {
+    plotUpdater.refreshLocationComparison(endDate);
   }
 }
 

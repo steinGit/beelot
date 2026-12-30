@@ -647,6 +647,9 @@
               nach dem Leeren des Caches werden die benötigten Daten erneut abgerufen.
             </p>
             <p>
+              Für das laufende Jahr lädt BeeLot die Archivdaten ab dem 1. Januar bis zum
+              verfügbaren Archivdatum. Beim Blättern mit + und − zählt nur der Zeitraum
+              bis zum ausgewählten Tag. Bereits gespeicherte Tage werden dabei lokal gelesen.
               Archivdaten des laufenden Jahres werden höchstens sechs Stunden,
               Daten der Forecast-API höchstens eine Stunde aus dem Cache verwendet.
               Beim nächsten benötigten Abruf nach Ablauf dieser Zeit werden sie neu geladen.
@@ -1077,6 +1080,9 @@
               <p>Changing the date or forecast length reuses temperatures and recalculates the forecast.
                 Increasing the number of previous years downloads only the extra years missing from the cache.
                 A new location or a cleared cache requires a fresh download.</p>
+              <p>For the current year, BeeLot downloads archive data from 1 January through
+                the latest available archive date. Stepping through cached days with + and −
+                uses local data and includes only days up to the selected date.</p>
               <p>Current-year archive data is reused for up to six hours. Forecast API data is reused for
                 up to one hour. BeeLot refreshes expired data the next time it needs it.</p>
             </details>
