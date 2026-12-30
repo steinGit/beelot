@@ -71,6 +71,23 @@ requests and returns a nonzero status if a link cannot be validated:
 python3 scripts/naturadb_url_check.py
 ```
 
+## Languages and postal searches
+
+German is the default. The flag buttons save the selected language in
+`beelotLanguage`. The app uses German source text as the fallback for
+`t()` and translates static text nodes and accessible labels during startup.
+Keep placeholders such as `{days}` identical in the message catalog.
+For another language, register its locale and messages in `assets/js/i18n.js`,
+add the flag style, provide a matching FAQ template with the same anchors and
+section order, and add the plant catalog and name handling in `plantNames.js`.
+The reference list is shared across languages. German plant names remain the
+storage keys. The optional `plantEn` field holds a user's English override.
+
+Address searches accept a town, a postal code or both. The country defaults to
+Germany. A postal code without a town or street selects the centre returned
+for the postal area by Nominatim. A full address is tried first when all three
+fields are present. A postal area is marked as such until a map point is chosen.
+
 ## Runtime data
 
 BeeLot has no application server or user account. Locations, display settings,
@@ -87,6 +104,25 @@ The browser contacts these third-party services directly:
 
 Requests expose normal connection metadata to those providers and may include
 coordinates or an address search. Do not store secrets in the browser data.
+
+Weather requests use the same five decimal places as the map. Different
+points may share a model grid cell. Open-Meteo adjusts for local elevation.
+
+### Diagnostics
+
+Under Technical settings → System, enable debug logging, return home and
+reproduce the issue. Download JSON and turn logging off. Clear the log
+separately. The opt-in log stays in local storage and retains up to 256
+events or 128 Ki characters, discarding the oldest events first.
+
+Schema 1 uses UTC timestamps and a page ID. Compare numeric request point
+and grid IDs within the same page. Site IDs refer to BeeLot's internal
+location entries. Weather events include the date range, variable, cache
+status and elevation in metres when available. To replay a GTS result,
+start on the recorded local calendar date and apply one daily mean in °C
+per day, ignoring negative values. Weight January by 0.5, February by 0.75
+and later months by 1. Round the accumulated result to two decimal places.
+Keep diagnostic fields free of names, coordinates, URLs and exception text.
 
 ## Directory tree
 
