@@ -106,3 +106,34 @@ test("selecting a matching street does not restart the ambiguity search", async 
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(getActiveLocation().coordinates.lat).toBe(42.36);
 });
+
+test("submits a street and house number without a town and keeps the address on a failed retry", async () => {
+  const { getActiveLocation } = await import("../assets/js/locationStore");
+  field("land").value = "USA";
+  field("plz").value = "02108";
+  field("strasse").value = "12 Example Road";
+  const house = { ...match, type: "house", lat: "42.36",
+    address: { ...match.address, road: "Example Road", house_number: "12" } };
+  fetch.mockResolvedValueOnce(reply([match, house]));
+  field("apply-btn").click();
+  await jest.advanceTimersByTimeAsync(600);
+  const params = new URL(fetch.mock.calls[0][0]).searchParams;
+  expect(params.get("street")).toBe("12 Example Road");
+  expect(params.get("postalcode")).toBe("02108");
+  expect(params.has("city")).toBe(false);
+  expect(getActiveLocation().coordinates.lat).toBe(42.36);
+  expect(getActiveLocation().ui.address.street).toBe("12 Example Road");
+  expect(getActiveLocation().ui.address.postalCenter).toBeUndefined();
+
+  document.getElementById("adresse-eingeben-btn").click();
+  field("strasse").value = "Unknown Road";
+  fetch.mockResolvedValueOnce(reply([match]));
+  field("apply-btn").click();
+  await jest.advanceTimersByTimeAsync(600);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(field("status").textContent).toContain("Street address not found");
+  expect(field("popup").getAttribute("aria-hidden")).toBe("false");
+  expect(field("strasse").value).toBe("Unknown Road");
+  expect(getActiveLocation().coordinates.lat).toBe(42.36);
+  expect(getActiveLocation().ui.address.street).toBe("12 Example Road");
+});

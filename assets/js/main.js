@@ -352,7 +352,11 @@ async function geocodeAddress({ street, city, country, postalCode, forcedSettlem
       cityForStructuredQuery: fields.city,
       limitOverride: "10"
     }));
-    if (!result) throw new Error(t("PLZ nicht gefunden. Bitte prüfe PLZ und Land."));
+    if (!result) {
+      throw new Error(normalized.street
+        ? t("Straßenadresse nicht gefunden. Prüfe Straße, Hausnummer, PLZ und Land oder ergänze den Ort.")
+        : t("PLZ nicht gefunden. Bitte prüfe PLZ und Land."));
+    }
     return result;
   }
 

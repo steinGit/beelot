@@ -90,9 +90,9 @@ The reference list is shared across languages. German plant names remain the
 storage keys. The optional `plantEn` field holds a user's English override.
 
 Address searches accept a town, a postal code or both. The country defaults to
-Germany. A postal code without a town or street selects the centre returned
-for the postal area by Nominatim. A full address is tried first when all three
-fields are present. A postal area is marked as such until a map point is chosen.
+Germany. With a postal code and street, BeeLot looks up the street address
+even when the town is blank. If the lookup fails, the location stays unchanged.
+Only a blank street selects the postal area centre returned by Nominatim.
 
 ## Runtime data
 

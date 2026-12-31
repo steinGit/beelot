@@ -168,7 +168,7 @@
             </li>
             <li>
               Gib einen Ort oder eine Postleitzahl ein. Im Ortsfeld kannst du auch „01067 Dresden“
-              einfügen. Für eine genaue Suche ergänze Ort, Straße und Hausnummer.
+              einfügen. Für eine genaue Suche ergänze Straße und Hausnummer.
               Deutschland ist voreingestellt. Ändere das Land zum Beispiel für eine US-Postleitzahl auf USA.
             </li>
             <li>
@@ -184,14 +184,14 @@
             </li>
           </ol>
           <p>
-            Mit PLZ, aber ohne Ort oder ohne Straße verwendet BeeLot den Schwerpunkt des PLZ-Gebiets.
-            Das gilt auch, wenn die vollständige Adresse unter dieser PLZ nicht gefunden wird.
-            Falls die PLZ unbekannt ist, prüfe Land und PLZ oder wähle den Punkt auf der Karte.
+            Mit PLZ und Straße sucht BeeLot die Adresse auch ohne Ortsangabe.
+            Findet BeeLot die Adresse nicht, bleibt der bisherige Standort erhalten.
+            Prüfe die Eingabe oder ergänze den Ort. Nur wenn du das Straßenfeld leer lässt,
+            verwendet BeeLot den Schwerpunkt des PLZ-Gebiets.
           </p>
           <p>
-            Ohne PLZ und Straße wird eine Position im gefundenen Ort verwendet. Wenn eine
-            angegebene Straße im ausgewählten Ort nicht gefunden wird, verwendet
-            BeeLot den Ortsmittelpunkt und leert das Straßenfeld. Prüfe deshalb die
+            Bei der Suche ohne PLZ verwendet BeeLot den Ortsmittelpunkt, wenn die Straße
+            fehlt oder nicht gefunden wird. In diesem Fall leert BeeLot das Straßenfeld. Prüfe deshalb die
             Kartenposition, wenn es auf den genauen Bienenstand ankommt.
           </p>
           <p>
@@ -872,14 +872,14 @@
               <li>Select a location tab and choose “Enter address”.</li>
               <li>Enter a town or a postal code. You can paste “01067 Dresden” in the town field.
                 Germany is the default country. For a US ZIP code, for example, change the country to USA.</li>
-              <li>For a precise search, include the town, street and house number. Choose “Use address”
+              <li>For a precise search, include the street and house number. Choose “Use address”
                 or press Enter. If several results match, choose one and confirm with “Use selection”.</li>
               <li>BeeLot saves the coordinates and calculates the GTS. To adjust the position, choose
                 “Choose on map”, select the exact point and confirm with “Use this location”.</li>
             </ol>
-            <p>With a postal code but no town or no street, BeeLot uses the centre of the postal area.
-              It also falls back to this point if it cannot match the full address to the code.
-              If the code cannot be found, check the country and code or select a point on the map.</p>
+            <p>With a postal code and street, BeeLot searches for the address even if the town is blank.
+              If the address cannot be found, your existing location stays unchanged. Check the address
+              or add the town. BeeLot uses the postal area centre only if you leave the street blank.</p>
             <p>Without a postal code, BeeLot uses the town centre if the street is missing or cannot be found.
               If several towns match, select one before looking up the street. After a fallback the street
               field is cleared. The centre may be some distance from your apiary.</p>

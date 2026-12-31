@@ -16,9 +16,25 @@ test("accepts a pasted postcode or postcode and city, preserving leading zeros",
   expect(normalizeAddressFormData({ postalCode: " sw1a 1aa " }).postalCode).toBe("SW1A 1AA");
 });
 
-test("uses a postcode feature without a city, even when a street was entered", async () => {
+test.each(["", "Dresden"])("uses the street with a postcode and town '%s'", async city => {
+  const search = jest.fn().mockResolvedValue([center, street]);
+  const result = await resolvePostalAddress({ ...input, city }, search);
+  expect(search).toHaveBeenCalledTimes(1);
+  expect(search).toHaveBeenCalledWith({ postalCode: "01067", street: "Testweg", ...(city && { city }) });
+  expect(result).toMatchObject({ lat: 51.05, lon: 13.73 });
+  expect(result.normalized).toEqual(input);
+});
+
+test.each(["", "Dresden"])("never substitutes a postal centre for an unknown street in '%s'", async city => {
+  const search = jest.fn().mockResolvedValue([center]);
+  expect(await resolvePostalAddress({ ...input, city }, search)).toBeNull();
+  expect(search).toHaveBeenCalledTimes(1);
+});
+
+test.each(["", "Dresden"])("uses only the postcode feature when the street is blank in '%s'", async city => {
   const search = jest.fn().mockResolvedValue([street, center]);
-  const result = await resolvePostalAddress({ ...input, city: "" }, search);
+  const address = normalizeAddressFormData({ ...input, street: "  ", city });
+  const result = await resolvePostalAddress(address, search);
   expect(search).toHaveBeenCalledWith({ postalCode: "01067" });
   expect(result).toMatchObject({
     lat: 51.0602264, lon: 13.7179472,
@@ -26,19 +42,13 @@ test("uses a postcode feature without a city, even when a street was entered", a
   });
 });
 
-test("tries the full address before falling back to the area", async () => {
-  const search = jest.fn().mockResolvedValueOnce([street]).mockResolvedValueOnce([]).mockResolvedValueOnce([center]);
-  expect((await resolvePostalAddress(input, search)).lat).toBe(51.05);
-  expect(search).toHaveBeenCalledWith({ postalCode: "01067", city: "Dresden", street: "Testweg" });
-  expect((await resolvePostalAddress(input, search)).normalized.postalCenter).toBe(true);
-});
-
 test("rejects malformed or mismatched results and offers genuinely distinct choices", async () => {
   const search = async () => [null, { ...center, lat: "" }, { ...center, lon: "181" },
     { ...center, address: { postcode: "01068" } },
     { ...center, address: { ...center.address, country_code: "us" } }];
-  expect(await resolvePostalAddress(input, search)).toBeNull();
-  const options = await resolvePostalAddress(input, async () => [center, center, { ...center, lon: "13.71" }]);
+  const area = { ...input, street: "" };
+  expect(await resolvePostalAddress(area, search)).toBeNull();
+  const options = await resolvePostalAddress(area, async () => [center, center, { ...center, lon: "13.71" }]);
   expect(options.ambiguous).toHaveLength(2);
 });
 
