@@ -46,6 +46,12 @@ vulnerable `sprintf-js` dependency (GHSA-hp3w-g68c-fv3c) from the coverage tools
 The loader uses the compatible `load()` API. Remove the override when its
 upstream dependency supports a version without the vulnerable dependency.
 
+The development toolchain also pins patched versions of `glob` and `minimatch`
+for Jest, coverage and ESLint, and `parse5` for jsdom. The upstream dependency
+ranges still exclude the patched major versions. Verify these overrides with
+the coverage, alternate time zone and lint checks on Node.js 22.13.0. Remove
+each pin once the corresponding tools accept a patched version directly.
+
 Serve the repository root over HTTP before testing the website in a browser.
 Opening `index.html` directly does not reliably load the HTML fragments.
 
