@@ -1,6 +1,6 @@
 {
   "name": "beelot",
-  "version": "0.3.7",
+  "version": "0.3.8",
   "description": "Unit testing suite for beelot website.",
   "type": "module",
   "engines": {
@@ -29,8 +29,11 @@
   },
   "overrides": {
     "@istanbuljs/load-nyc-config": {
-      "js-yaml": "4.3.2"
-    }
+      "js-yaml": "4.3.3"
+    },
+    "glob": "15.0.20",
+    "minimatch": "11.0.31",
+    "parse5": "8.1.1"
   },
   "keywords": [
     "javascript",

@@ -1,4 +1,5 @@
 /** Detect a winter-treatment reminder from completed days with frost. */
+import { t, relativeDay, shortDate } from "./i18n.js";
 import { fetchMergedWeatherData } from './weatherData.js';
 import { formatDateLocal, isValidDate, parseDateStringLocal } from './utils.js';
 
@@ -79,13 +80,13 @@ export async function loadWinterTreatmentRecommendation(lat, lon, endDate, cache
 }
 
 /** Append a compact recommendation to the existing information table. */
-export function appendWinterTreatmentInformation(section, recommendation, prefix = 'Empfehlung: ') {
+export function appendWinterTreatmentInformation(section, recommendation, prefix = t('Empfehlung: ')) {
     if (!recommendation) return;
     if (recommendation.error) {
         const status = document.createElement('p');
         status.className = 'winter-treatment-info';
         status.setAttribute('role', 'status');
-        status.textContent = `Frostprüfung nicht verfügbar: ${recommendation.error}`;
+        status.textContent = t("Frostprüfung nicht verfügbar: ") + recommendation.error;
         section.append(status);
         return;
     }
@@ -93,9 +94,8 @@ export function appendWinterTreatmentInformation(section, recommendation, prefix
     const days = recommendation.daysUntil;
     const tbody = section.querySelector('.imker-info-header')?.parentElement;
     if (!date || !Number.isInteger(days) || !tbody) return;
-    const dateText = `${date.getDate()}.${date.getMonth() + 1}.`;
-    const relative = days === 0 ? 'Heute' : days === 1 ? 'Morgen' : days === -1 ? 'Gestern'
-        : days > 0 ? `In ${days} Tagen` : `Vor ${-days} Tagen`;
+    const dateText = shortDate(date);
+    const relative = relativeDay(days);
     const row = document.createElement('tr');
     row.className = 'winter-treatment-info';
     row.style.fontWeight = 'bold';
@@ -104,7 +104,7 @@ export function appendWinterTreatmentInformation(section, recommendation, prefix
     timing.className = 'imker-col-time';
     const fullTime = document.createElement('span');
     fullTime.className = 'imker-time-full';
-    fullTime.textContent = `${relative} am ${dateText}:`;
+    fullTime.textContent = t("{relative} am {date}:", { relative, date: dateText });
     const shortTime = document.createElement('span');
     shortTime.className = 'imker-time-short';
     shortTime.textContent = `${dateText}:`;
@@ -115,13 +115,13 @@ export function appendWinterTreatmentInformation(section, recommendation, prefix
     label.className = 'imker-empfehlung-inline';
     const link = document.createElement('a');
     link.href = 'components/faq.html#faq-winter-treatment';
-    link.textContent = 'Oxalsäure träufeln (nur brutfrei)';
+    link.textContent = t('Oxalsäure träufeln (nur brutfrei)');
     label.append(prefix, link);
     content.append(label);
     const gts = document.createElement('td');
     gts.className = 'imker-col-gts';
     gts.textContent = '–';
-    gts.title = 'Frostbasierte Empfehlung';
+    gts.title = t('Frostbasierte Empfehlung');
     row.append(timing, content, gts);
     tbody.append(row);
 }

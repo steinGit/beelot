@@ -94,7 +94,7 @@
             </table>
           </div>
           <button class="add-button" id="add-tracht-row-button">+ Zeile hinzufügen</button>
-          <button class="reset-button" id="reset-tracht-data-button">RESET</button>
+          <button class="reset-button" id="reset-tracht-data-button">Zurücksetzen</button>
         </div>
 
         <!-- Beschreibung für Sonstiges         -->
@@ -131,12 +131,23 @@
             Jahre ab dem gleichen Kalenderdatum. Die besten Ergebnisse werden
             mit 10 Jahren erzielt.
           </p>
-          <p>Local Storage</p>
+          <fieldset class="debug-settings">
+            <legend>Debug</legend>
+            <label>
+              <input type="checkbox" id="debug-enabled" aria-describedby="debug-help">
+              Debug-Protokoll aktivieren
+            </label>
+            <p id="debug-help">BeeLot speichert bis zu 256 Ereignisse lokal im Browser, einschließlich Wetterdaten und GTS-Berechnungen. Standortnamen, Adressen und Koordinaten bleiben außerhalb des Protokolls. Beim Ausschalten bleiben bisherige Einträge erhalten.</p>
+            <p id="debug-status" role="status"></p>
+            <button type="button" class="add-button" id="debug-download">Protokoll herunterladen (JSON)</button>
+            <button type="button" class="reset-button" id="debug-clear">Protokoll löschen</button>
+          </fieldset>
+          <p>Lokaler Speicher</p>
 
           <!-- Clear Local Storage Buttons -->
           <div style="text-align: center; margin-top: 20px;">
-            <button class="red-button" id="clear-local-storage-button">Clear Local Storage</button>
-            <button class="red-button" id="clear-cache-button">Clear Cache</button>
+            <button class="red-button" id="clear-local-storage-button">Lokalen Speicher löschen</button>
+            <button class="red-button" id="clear-cache-button">Cache leeren</button>
           </div>
         </div>
       </div>

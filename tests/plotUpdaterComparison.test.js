@@ -94,3 +94,113 @@ describe("GTS year comparison", () => {
     expect(updater.getDayOfYear(new Date(2025, 2, 1))).toBe(60);
   });
 });
+
+describe("location GTS comparison", () => {
+  const end = "2026-03-30";
+  let updater, first, second, store;
+
+  function setCurve(site, name, values) {
+    store.updateLocation(site.id, location => {
+      location.name = name;
+      location.ui.selectedDate = end;
+      location.calculations.gtsResults = values.map(([date, gts]) => ({ date, gts }));
+    });
+  }
+
+  async function compare(site) {
+    updater.setLocationId(site.id);
+    updater.currentGtsValue = store.getLocationById(site.id).calculations.gtsResults.at(-1).gts;
+    await updater.step14bUpdateGtsComparison();
+    const result = document.querySelector("#gts-year-comparison");
+    result.querySelectorAll("br").forEach(br => br.replaceWith("\n"));
+    return result.textContent.split("\n");
+  }
+
+  beforeEach(async () => {
+    store = await import("../assets/js/locationStore.js");
+    updater = createUpdater();
+    jest.spyOn(updater, "getCachedMultiYearData").mockReturnValue([]);
+    first = store.createLocationEntry();
+    second = store.createLocationEntry();
+    setCurve(first, "North", [[end, 100]]);
+    setCurve(second, "South", [["2026-03-22", 99], ["2026-03-23", 101], [end, 120]]);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    for (const site of store.getLocationsInOrder().slice(1)) store.deleteLocationEntry(site.id);
+  });
+
+  test("a warmer third site cannot change a pair's seven-day crossing to 25 days", async () => {
+    const pair = (await compare(first)).find(line => line.includes("South"));
+    expect(pair).toContain("7 Tage");
+    setCurve(store.createLocationEntry(), "West", [
+      ["2026-03-01", 100], ["2026-03-26", 120], [end, 160]
+    ]);
+    const withThird = await compare(first);
+    expect(withThird).toContain(pair);
+    expect(withThird.find(line => line.includes("West"))).toContain("29 Tage");
+    expect((await compare(second)).find(line => line.includes("North"))).toContain("7 Tage");
+  });
+
+  test("adds late weather results without repeating the year comparison or updating another date", async () => {
+    updater.setLocationId(first.id);
+    updater.getCachedMultiYearData.mockReturnValue([
+      { year: 2025, labels: ["15.3", "16.3"], gtsValues: [90, 100] }
+    ]);
+    setCurve(second, "South", [["2026-03-29", 101]]);
+    await updater.step14bUpdateGtsComparison();
+    const result = document.querySelector("#gts-year-comparison");
+    expect(result.textContent).toContain("Gegenüber 2025");
+    expect(result.textContent).not.toContain("South");
+    setCurve(second, "South", [[end, 120]]);
+    updater.refreshLocationComparison(new Date(2026, 2, 29));
+    expect(result.textContent).not.toContain("South");
+    updater.refreshLocationComparison(updater.currentEndDate);
+    expect(result.textContent).toContain("South");
+    expect(result.textContent.match(/Gegenüber 2025/g)).toHaveLength(1);
+    expect(updater.getCachedMultiYearData).toHaveBeenCalledTimes(1);
+  });
+
+  test("excludes stale curves without a value on the selected day", async () => {
+    setCurve(second, "South", [["2026-03-28", 101], ["2026-03-29", 110]]);
+    expect((await compare(first)).join("")).not.toContain("South");
+  });
+
+  test("reports a crossing today without declaring different totals equal", async () => {
+    setCurve(second, "South", [["2026-03-29", 99], [end, 114]]);
+    const line = (await compare(first)).find(entry => entry.includes("South"));
+    expect(line).toContain("14");
+    expect(line).not.toContain("gleichauf");
+  });
+
+  test("reports identical totals explicitly and records both IDs without labels", async () => {
+    const { setDebugEnabled, readDebugLog, clearDebugLog } = await import("../assets/js/debug.js");
+    setCurve(second, "South", [[end, 100]]);
+    setDebugEnabled(true);
+    try {
+      expect((await compare(first)).join("")).toContain("North ist gleichauf mit South.");
+      const record = readDebugLog().find(item => item.event === "comparison.equal");
+      expect(record).toMatchObject({ site: first.id, other: second.id, total: 100, otherTotal: 100 });
+      expect(JSON.stringify(record)).not.toMatch(/North|South/);
+    } finally {
+      setDebugEnabled(false);
+      clearDebugLog();
+    }
+  });
+
+  test("quantifies a near tie and escapes user names", async () => {
+    setCurve(second, "<b>South</b>", [[end, 100.5]]);
+    const line = (await compare(first)).find(entry => entry.includes("South"));
+    expect(line).toContain("fast gleichauf");
+    expect(line).toContain("0,5 °Cd");
+    expect(line).toContain("<b>South</b>");
+    expect(document.querySelector("#gts-year-comparison b")).toBeNull();
+  });
+});
+
+test('shows the same decimal precision as the site differences', () => {
+  const updater = createUpdater();
+  updater.step12UpdateErgebnisText([{ gts: 1012.95 }], updater.currentEndDate);
+  expect(document.querySelector('#result').textContent).toContain('1012,95');
+});

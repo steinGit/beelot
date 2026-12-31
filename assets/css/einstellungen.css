@@ -136,6 +136,19 @@ h1 {
     cursor: pointer;
 }
 
+.debug-settings {
+    min-width: 0;
+    margin: 1rem 0;
+    border: 1px solid #ccc;
+    border-radius: 5px;
+}
+
+.debug-settings button {
+    max-width: 100%;
+    min-height: 2.5rem;
+    padding: 0.4rem 0.65rem;
+}
+
 .checkbox-cell label {
     justify-content: center;
 }

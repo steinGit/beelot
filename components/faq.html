@@ -42,12 +42,13 @@
     <!-- Main Content -->
     <main>
       <h1>Häufig gestellte Fragen (FAQ)</h1>
-      <section class="faq-section">
+      <section class="faq-section" translate="no" lang="de">
         <details>
 
           <summary>Bedienung</summary>
 
           <p>
+            Über die Flaggen oben rechts wechselst du zwischen Deutsch und Englisch.
             Die folgenden Bilder zeigen teilweise ältere Oberflächen. Die aktuellen
             Schritte und Einstellmöglichkeiten sind im Text beschrieben.
           </p>
@@ -84,8 +85,7 @@
             </li>
             <li style="margin-bottom: 20px;">
               Im aktuell ausgewählten Standort (aktiver Reiter): Wähle einen Ort auf der Karte oder gib eine Adresse ein:<br>
-              Die <a href="components/faq.html#faq-address">Adresseingabe</a> ist auch nur mit Ortsname
-              und Land möglich. Für den genauen Bienenstand kannst du die Position
+              Die <a href="components/faq.html#faq-address">Adresseingabe</a> funktioniert auch mit dem Ortsnamen oder der PLZ allein. Für den genauen Bienenstand kannst du die Position
               anschließend auf der Karte prüfen und anpassen.<br>
               <br>
               <img src="assets/img/ort_button.png" alt="Ort auf Karte wählen Button" style="width: 150px; height: auto;">
@@ -115,6 +115,7 @@
               <br>
               Entsprechend werden dann die Grünland-Temperatur-Summe und die imkerlichen Hinweise angezeigt.
               <br>
+              Beim Hinzufügen oder Löschen eines Standorts bleibt das gewählte Datum erhalten.
               Beim erneuten Öffnen der Seite startet BeeLot mit dem heutigen Datum.
               Mit „heute“ kehrst du auch nach einer manuellen Datumswahl dorthin zurück.<br>
               Datum und Visualisierungseinstellungen werden automatisch für alle Standorte synchronisiert. Das erleichtert auch das visuelle Vergleichen von Kurven (Tipp: Cursor-Taste rechts und links ermöglicht das Wechseln der Standorte reihum).
@@ -166,9 +167,9 @@
               Wähle den gewünschten Standort-Reiter und klicke auf „Adresse eingeben“.
             </li>
             <li>
-              Gib mindestens einen Ort an. Straße und Hausnummer kannst du ergänzen.
-              Prüfe das Land: Anfangs ist „Deutschland“ voreingestellt; für einen
-              Standort in Österreich, der Schweiz oder einem anderen Land ändere es entsprechend.
+              Gib einen Ort oder eine Postleitzahl ein. Im Ortsfeld kannst du auch „01067 Dresden“
+              einfügen. Für eine genaue Suche ergänze Ort, Straße und Hausnummer.
+              Deutschland ist voreingestellt. Ändere das Land zum Beispiel für eine US-Postleitzahl auf USA.
             </li>
             <li>
               Klicke auf „Adresse verwenden“. Bei mehreren passenden Orten erscheint
@@ -183,7 +184,12 @@
             </li>
           </ol>
           <p>
-            Ohne Straße wird eine Position im gefundenen Ort verwendet. Wenn eine
+            Mit PLZ, aber ohne Ort oder ohne Straße verwendet BeeLot den Schwerpunkt des PLZ-Gebiets.
+            Das gilt auch, wenn die vollständige Adresse unter dieser PLZ nicht gefunden wird.
+            Falls die PLZ unbekannt ist, prüfe Land und PLZ oder wähle den Punkt auf der Karte.
+          </p>
+          <p>
+            Ohne PLZ und Straße wird eine Position im gefundenen Ort verwendet. Wenn eine
             angegebene Straße im ausgewählten Ort nicht gefunden wird, verwendet
             BeeLot den Ortsmittelpunkt und leert das Straßenfeld. Prüfe deshalb die
             Kartenposition, wenn es auf den genauen Bienenstand ankommt.
@@ -537,7 +543,7 @@
               BeeLot betreibt kein Benutzerkonto und sendet deine Einstellungen nicht an einen eigenen Anwendungsserver.
             </p>
             <p>
-              Lokal in deinem Browser werden Standorte, Anzeige- und Karten-Einstellungen,
+              Lokal in deinem Browser werden die Sprache, Standorte, Anzeige- und Karten-Einstellungen,
               Adressvorschläge, Prädiktions- und
               <a href="components/einstellungen.html">Tracht-Einstellungen</a> sowie zwischengespeicherte
               Wetterdaten und Ortsnamen gespeichert.
@@ -608,7 +614,9 @@
               BeeLot bezieht Tagesmitteltemperaturen für die Luft in 2 Metern Höhe
               von <a href="https://open-meteo.com">Open-Meteo</a>.
               Historische Werte kommen aus dem Wetterarchiv. Für die jüngsten Tage
-              können noch fehlende Archivwerte mit Daten der Forecast-API ergänzt werden.
+              ergänzt BeeLot fehlende Archivwerte mit Daten der Forecast-API.
+              Solange solche Werte in die GTS einfließen, ist die Summe als vorläufig gekennzeichnet.
+              Sobald beim nächsten Abruf Archivwerte vorliegen, verwendet BeeLot diese.
             </p>
             <p>
               Das Archiv verwendet Reanalysedaten, die Beobachtungen und Wettermodelle
@@ -639,48 +647,77 @@
               nach dem Leeren des Caches werden die benötigten Daten erneut abgerufen.
             </p>
             <p>
+              Für das laufende Jahr lädt BeeLot die Archivdaten ab dem 1. Januar bis zum
+              verfügbaren Archivdatum. Beim Blättern mit + und − zählt nur der Zeitraum
+              bis zum ausgewählten Tag. Bereits gespeicherte Tage werden dabei lokal gelesen.
               Archivdaten des laufenden Jahres werden höchstens sechs Stunden,
               Daten der Forecast-API höchstens eine Stunde aus dem Cache verwendet.
               Beim nächsten benötigten Abruf nach Ablauf dieser Zeit werden sie neu geladen.
             </p>
           </details>
           <details>
-            <summary>Was ist der Unterschied zwischen „Clear Cache“ und „Clear Local Storage“?</summary>
+            <summary>Was ist der Unterschied zwischen „Cache leeren“ und „Lokalen Speicher löschen“?</summary>
             <p>
               Beide Knöpfe stehen in den Einstellungen unter „Technische Einstellungen“
-              → „System“. „Clear Cache“ entfernt zwischengespeicherte Wetterdaten und
+              → „System“. „Cache leeren“ entfernt zwischengespeicherte Wetterdaten und
               Ortsnamen für alle Standorte. Standorte sowie Tracht- und
               Prädiktions- und Frostempfehlungseinstellungen bleiben dabei erhalten.
             </p>
             <p>
-              „Clear Local Storage“ löscht alle lokal gespeicherten BeeLot-Daten,
+              „Lokalen Speicher löschen“ löscht alle lokal gespeicherten BeeLot-Daten,
               einschließlich deiner Standorte, Adressvorschläge und selbst angepassten
               Tracht-, Prädiktions- und Frostempfehlungseinstellungen. Nach dem erneuten Laden der Seite
               startet BeeLot wieder mit den Standardeinstellungen.
             </p>
           </details>
           <details>
+            <summary>Wie kann ich einen Fehler nachvollziehen?</summary>
+            <p>Aktiviere unter „Technische Einstellungen“ → „System“ die Option
+              „Debug-Protokoll aktivieren“. Öffne die Startseite, wiederhole den Vorgang
+              und lade in den Einstellungen das Protokoll als JSON herunter. Schalte Debug
+              danach wieder aus. Mit „Protokoll löschen“ kannst du die Einträge entfernen.</p>
+            <p>Die Aufzeichnung ist standardmäßig aus. Sie enthält unter anderem interne
+              Standortkennungen, Wetterabfragen, Cache-Treffer, Gitterpunktkennungen,
+              Höhen, Tageswerte und GTS-Vergleiche. Das Protokoll bleibt im Browser.
+              BeeLot verschickt es nicht. Prüfe den Inhalt vor der Weitergabe.</p>
+          </details>
+          <details>
             <summary>Wie genau ist BeeLot (geographisch)?</summary>
             <p>
-              Um Bandbreite zu sparen, werden Temperaturdaten zwischengespeichert (Cache).
-              Dabei wird <strong>nicht die Temperatur gerundet</strong>, sondern die
-              <strong>geografische Position</strong>.
+              Für Wetteranfragen und Cache-Schlüssel nutzt BeeLot die auf der Karte
+              angezeigten Koordinaten mit fünf Nachkommastellen. Frühere Versionen
+              rundeten auf zwei Stellen. Beim ersten Aufruf nach der Umstellung
+              lädt BeeLot die Wetterdaten für den genaueren Standort neu.
             </p>
             <p>
-              Konkret werden Breiten- und Längengrad (Latitude und Longitude) auf
-              <strong>0,01 geografische Grad</strong> gerundet. Diese gerundeten Koordinaten
-              werden für die Wetteranfragen und den Cache-Schlüssel verwendet.
-              Orte mit denselben gerundeten Koordinaten fragen dadurch dieselben
-              Wetterdaten ab.
-            </p>
-            <p>
-              In Mitteleuropa entspricht diese Rundung ungefähr
-              <strong>700&nbsp;m × 1100&nbsp;m</strong>. Die tatsächliche räumliche
-              Auflösung und Genauigkeit der Wetterdaten hängen vom Wettermodell und
-              der Höhenanpassung ab. Gerade im Gebirge können deshalb auch nahe
-              beieinanderliegende Standorte unterschiedliche Temperaturwerte erhalten.
+              Die Genauigkeit der Koordinaten sagt wenig über die räumliche Auflösung
+              der Wetterdaten aus. Open-Meteo berechnet die Temperaturen mit einem
+              Wettermodell und berücksichtigt dabei die Geländehöhe.
               Die <a href="https://open-meteo.com/en/docs/historical-weather-api">Open-Meteo-Dokumentation</a>
               beschreibt die Modelle und die Berücksichtigung der Geländehöhe.
+            </p>
+          </details>
+          <details>
+            <summary>Warum unterscheiden sich die GTS-Werte benachbarter Standorte?</summary>
+            <p>
+              Schon wenige hundert Meter können genügen, damit zwei Standorte
+              unterschiedlichen Gitterpunkten des Wettermodells zugeordnet werden.
+              Auch am selben Gitterpunkt können wegen der Höhenanpassung unterschiedliche
+              Temperaturwerte entstehen.
+              Kleine Unterschiede der Tagesmitteltemperatur summieren sich im Jahresverlauf.
+            </p>
+            <p>
+              BeeLot vergleicht jeweils zwei Standorte am gewählten Datum. Die Angabe in °Cd
+              zeigt die Differenz ihrer Temperatursummen. Bei weniger als 1 °Cd Unterschied
+              zeigt BeeLot nur den Abstand an. „Gleichauf“ bedeutet, dass die angezeigten
+              Summen übereinstimmen. Die Angabe in Tagen zeigt, wann der
+              Standort mit der höheren Summe den aktuellen Wert des anderen erstmals erreicht
+              oder überschritten hat. Weitere Standorte ändern diesen Vergleich nicht.
+            </p>
+            <p>
+              An kalten Tagen steigt die GTS kaum. Dann können schon wenige Grad-Tage
+              mehreren Kalendertagen entsprechen. Daraus lässt sich kein ebenso großer
+              Unterschied beim Blühbeginn ableiten.
             </p>
           </details>
           <details>
@@ -725,7 +762,7 @@
               </p>
 
               <p>
-                Mit „RESET“ unter „Tracht“ kannst du die mitgelieferten Einträge
+                Mit „Zurücksetzen“ unter „Tracht“ kannst du die mitgelieferten Einträge
                 wiederherstellen. Dabei werden eigene Anpassungen an der Tracht-Tabelle
                 ersetzt.
               </p>
@@ -774,19 +811,371 @@
           </p>
         </details>
 
+      </section>
+      <template id="faq-en">
+        <section class="faq-section" lang="en">
+          <details>
+            <summary>Getting started</summary>
+            <p>Use the flags at the top right to switch between German and English.
+              Some screenshots show earlier German versions. The steps below describe the current controls.</p>
+            <ol>
+              <li><a href="https://www.youtube.com/live/TeMICU9kFP0?si=h2LUsBYERmvjrgMF" target="_blank" rel="noopener noreferrer">
+                Watch the German introduction on YouTube. The demonstration starts 18 minutes in.</a></li>
+              <li>Select or create a location. BeeLot starts with one tab.
+                <img src="assets/img/tabs01.png" alt="The first location tab">
+                Use + to add a location and − to remove the active one. You always keep at least one.
+                Double-click a tab name to change it.
+                <img src="assets/img/tabs02.png" alt="Editing a location name">
+                Descriptive names make sites easier to compare.
+                <img src="assets/img/tabs03.png" alt="Several named locations">
+                Each tab has its own coordinates and grassland temperature sum (GTS).
+                Switching tabs leaves the other sites in place.</li>
+              <li>In the active tab, choose a point on the map or
+                <a href="components/faq.html#faq-address">enter an address</a>.
+                A town or postal code is enough. Check the exact position of your apiary on the map.
+                <img src="assets/img/ort_button.png" alt="Choose on map">
+                Select the location and confirm it.
+                <img src="assets/img/usage_map1.png" alt="Selecting a point on the map">
+                <img src="assets/img/usage_map2.png" alt="Confirming the location"></li>
+              <li>BeeLot displays the GTS and any available beekeeping information.
+                Select a linked plant name to learn more about it.
+                <img src="assets/img/imkerliche_info.png" alt="Beekeeping information and flowering dates"></li>
+              <li>Under Charts, choose an earlier date to see what BeeLot would have shown you then,
+                for example on 9 April 2024.
+                <img src="assets/img/date_selection.png" alt="Choosing a date">
+                Adding or removing a location keeps the selected date.
+                Select “today” to return to the present. BeeLot also starts on today’s date when you visit again.
+                The date and chart settings are shared across locations. Use the left and right arrow keys
+                to compare them in turn.</li>
+              <li>Use the chart buttons to show the charts, which are initially hidden.
+                By default, each year uses its queen marking colour.
+                <img src="assets/img/usage_curve1.png" alt="GTS for a single year">
+                Show the previous 1, 2 or 4 weeks up to the selected date, or start on 1 January.
+                You can append a <a href="components/faq.html#faq-prediction">forecast</a> of a different length.
+                <img src="assets/img/usage_curve_4weeks.png" alt="Four weeks of GTS data">
+                Display the selected year alone or use the 5- or 10-year view.
+                The Temperature colour scheme also offers a 20-year view.
+                <img src="assets/img/curve_queen_sorting.png" alt="Ten years in queen marking colours">
+                Temperature colours depend on the GTS at the right edge of each line.
+                <img src="assets/img/curve_temp_sorting.png" alt="Lines coloured by their final GTS value">
+                Select individual entries in the legend to hide lines, for example to compare just two years.
+                <img src="assets/img/usage_curve_selective.png" alt="Choosing individual years"></li>
+              <li>The second chart shows daily mean temperatures for the selected year and time range.
+                Only the GTS chart includes the historical forecast.
+                <img src="assets/img/usage_curve2.png" alt="Daily temperatures"></li>
+            </ol>
+          </details>
+
+          <details id="faq-address">
+            <summary>How do I enter an address or postal code?</summary>
+            <ol>
+              <li>Select a location tab and choose “Enter address”.</li>
+              <li>Enter a town or a postal code. You can paste “01067 Dresden” in the town field.
+                Germany is the default country. For a US ZIP code, for example, change the country to USA.</li>
+              <li>For a precise search, include the town, street and house number. Choose “Use address”
+                or press Enter. If several results match, choose one and confirm with “Use selection”.</li>
+              <li>BeeLot saves the coordinates and calculates the GTS. To adjust the position, choose
+                “Choose on map”, select the exact point and confirm with “Use this location”.</li>
+            </ol>
+            <p>With a postal code but no town or no street, BeeLot uses the centre of the postal area.
+              It also falls back to this point if it cannot match the full address to the code.
+              If the code cannot be found, check the country and code or select a point on the map.</p>
+            <p>Without a postal code, BeeLot uses the town centre if the street is missing or cannot be found.
+              If several towns match, select one before looking up the street. After a fallback the street
+              field is cleared. The centre may be some distance from your apiary.</p>
+            <p>The search uses Nominatim and, when needed, Photon. Your browser remembers the last
+              accepted address and suggests it when you reopen the dialog.</p>
+          </details>
+
+          <details id="faq-prediction">
+            <summary>How does the forecast work?</summary>
+            <p>BeeLot starts with the GTS on the date selected under Charts. For each future date it calculates
+              the increase over the same interval in each of the preceding years. It adds the average increase
+              to the starting GTS.</p>
+            <p>For a forecast starting on 12 April, BeeLot averages the increases from 12 to 13 April,
+              then from 12 to 14 April and so on. When you select a past date, only years before that date
+              contribute to the average.</p>
+            <ul>
+              <li>Under <a href="components/einstellungen.html">Settings</a> → System, choose 3 to 10 previous
+                years. The default is 10.</li>
+              <li>Under Beekeeping information, choose 2, 3 or 4 weeks (14, 21 or 28 days).
+                The default is 2 weeks. The forecast ends by 31 December.</li>
+            </ul>
+            <p>Your browser saves these choices for all locations. The chart time range controls how much
+              of the past is visible.</p>
+            <p>Cold spells and warm spells can change the timing. Use the estimated dates as a guide
+              and check the plants at your site. If historical data is missing, “Forecast unavailable”
+              appears and you can still use the available GTS values.</p>
+          </details>
+
+          <details id="faq-prediction-plot">
+            <summary>How does the chart show the forecast?</summary>
+            <p>“Show forecast (dashed line)” is on by default. From the selected date, a dashed line
+              extends the selected year’s curve. Earlier years use recorded temperatures for the same period.</p>
+            <p>With the forecast enabled, a red date and vertical red line mark today if the current year is
+              selected and today falls within the visible range. Other dates appear in white on the dark axis.</p>
+            <p>Turning this off only changes the chart. The forecast under Beekeeping information remains.
+              In a GTS export, the Extrapolated column shows 1 for projected values and 0 for existing data.</p>
+          </details>
+
+          <details id="faq-winter-treatment">
+            <summary>How does BeeLot calculate the oxalic acid dribble reminder?</summary>
+            <p>Under <a href="components/einstellungen.html">Settings</a> → Forage plants, switch
+              “Check whether to apply an oxalic acid dribble” on or off. It is on by default for all sites.
+              This reminder uses daily minimum temperatures independently of GTS.</p>
+            <p>BeeLot looks for the first three consecutive nights below 0 °C from 1 November to
+              15 December inclusive. It uses daily lows at a height of two metres as an approximation.
+              All three days must fall within that period. Exactly 0 °C does not count.
+              Only completed days up to the selected date count.</p>
+            <p>The suggested date is 21 days after the first frost in that sequence. It appears under
+              Beekeeping information as soon as the three nights are recorded, regardless of the forecast
+              length, and remains visible for seven days after the suggested date. A December frost can
+              give a date in early January. Without a qualifying sequence there is no reminder.</p>
+            <p>Use the date as a prompt to check the colony for brood. Frost alone cannot establish
+              that a colony is broodless. Only treat a broodless colony.</p>
+          </details>
+
+          <details>
+            <summary>How do I export chart data?</summary>
+            <p>Choose an export format and use the export button below the visible GTS, temperature
+              or location comparison chart.</p>
+            <ul>
+              <li>CSV (.csv) is a plain text format for spreadsheets and analysis software.</li>
+              <li>Excel workbook (.xlsx) is recommended for current Excel and other modern spreadsheets.</li>
+              <li>Excel 97–2004 (.xls) works with older Excel versions.</li>
+            </ul>
+            <p>The export follows the displayed data, labels and order. Lines hidden in the legend are omitted.
+              The Y-axis title, line colours and fill colours appear at the end of the table.
+              In all three GTS formats, the last column, Extrapolated, marks existing values with 0 and
+              extrapolated values with 1 for the most recent visible year.</p>
+            <p>Excel files contain formatted date cells and data you can plot using the exported colours.
+              You create the Excel chart yourself. CSV uses ISO dates in YYYY-MM-DD format.</p>
+            <p>The file name includes the download time and chart type, for example
+              <code>20261002_070809__beelot_plot_GTS.xlsx</code>. Your browser saves it in the default
+              downloads folder or asks you to choose a folder.</p>
+          </details>
+
+          <details>
+            <summary>The phenological calendar</summary>
+            <p>Our familiar calendar follows the Earth’s orbit around the sun. The phenological calendar
+              follows the development of plants and animals. Events such as the first flowers or the
+              emergence of leaves mark the phases of the year.</p>
+            <p>Observations in nature divide the year into ten seasons, including early, main and late phases.
+              Their timing reflects the effects of climate and weather on vegetation. Farmers, gardeners
+              and climate researchers use these observations to track changes in natural growth cycles.</p>
+          </details>
+
+          <details>
+            <summary>Grassland temperature sum (GTS)</summary>
+            <details>
+              <summary>Definition</summary>
+              <p>This daily measure of accumulated warmth helps estimate the onset of plant growth,
+                flowering phases and when soil conditions may be suitable for fertilising.</p>
+              <p>Add the positive daily mean temperatures since 1 January. Multiply January values by 0.5
+                and February values by 0.75. From March onwards, count the full positive value.
+                The unit is degree days (°Cd). The d stands for days.</p>
+              <p>A threshold such as 200 °Cd can indicate enough warmth for growth and help farmers time
+                fertiliser applications. For beekeepers, 400 °Cd is a guide for adding honey supers.</p>
+            </details>
+            <details>
+              <summary>What are the limitations?</summary>
+              <p>GTS is useful for plants that respond to warmth early in the year. It leaves out day length,
+                wind, moisture and soil conditions. Other factors can determine when a plant grows or flowers.</p>
+              <ul>
+                <li>Heather (Calluna vulgaris) and pumpkins respond strongly to day length.</li>
+                <li>Many desert and steppe plants, including cacti, need enough moisture to grow.</li>
+                <li>Late summer flowers such as sunflowers (Helianthus annuus) and autumn anemones
+                  have genetically influenced flowering times.</li>
+                <li>High temperatures can cause plants such as lettuce to bolt or go dormant
+                  even as the GTS continues to rise.</li>
+              </ul>
+            </details>
+          </details>
+
+          <details>
+            <summary>BeeLot</summary>
+            <details>
+              <summary>What is the idea behind BeeLot?</summary>
+              <p>BeeLot helps beekeepers plan their work around the phenological calendar.
+                Bees follow flowering times. Many forage plants respond to the warmth available to them,
+                which depends on day length and weather. GTS helps measure that warmth.</p>
+            </details>
+            <details>
+              <summary>Who is it for?</summary>
+              <p>BeeLot is for beekeepers who are still learning the seasonal signs, have no indicator plants
+                nearby or wonder which job comes next. It can also help you find out when and where plants
+                are likely to flower and plan when to move hives.</p>
+            </details>
+            <details>
+              <summary>Where does the name come from?</summary>
+              <p>I woke up at four in the morning and there it was. Bee-Lot, the pi-lot for beekeeping!
+                The unusual name sticks in your mind. In German, a “Lot” is also a measuring instrument.</p>
+            </details>
+            <details>
+              <summary>Why did I build this website?</summary>
+              <p>I felt something was missing and built it mainly for myself. Plenty of people talk about GTS,
+                there are averaged phenological calendars and many hive scales already calculate GTS.
+                I wanted a free, simple tool that gives useful results for a site of my choice.
+                Pick the location and the calculation starts.</p>
+            </details>
+            <details>
+              <summary>What does it cost?</summary>
+              <p>Nothing. BeeLot is open source and carries no advertising.</p>
+            </details>
+            <details>
+              <summary>What happens to my data?</summary>
+              <p>BeeLot has no user accounts or application server for your settings. Your browser stores your
+                language, locations, display and map settings, address suggestions, forecast and
+                <a href="components/einstellungen.html">forage settings</a>, cached weather and place names.
+                They are available on your next visit on the same browser profile. They do not automatically
+                transfer to another device.</p>
+              <p>Your browser contacts Open-Meteo, Nominatim, Photon and OpenStreetMap directly for weather,
+                address searches and maps. They receive standard connection details and, depending on the
+                feature, coordinates or search text. Library providers including unpkg and jsDelivr also
+                receive connection details when the browser loads their files.</p>
+            </details>
+            <details>
+              <summary>How can BeeLot help me?</summary>
+              <p>It can help you time jobs such as adding honey supers and follow the flowering of oilseed rape
+                or sweet chestnut at distant sites.</p>
+            </details>
+            <details>
+              <summary>How is the beekeeping information calculated?</summary>
+              <p>BeeLot compares the selected day’s GTS and the <a href="components/faq.html#faq-prediction">forecast</a>
+                with the starting thresholds of active entries. Edit plants, recommendations, thresholds and links
+                under <a href="components/einstellungen.html">Settings</a> → Forage plants.</p>
+              <p>You see estimated dates for thresholds reached in the next 2, 3 or 4 weeks, and entries
+                reached in the past seven days. Times are relative to the selected date. “Coming up”
+                lists additional active entries with their GTS thresholds when dates are still unknown.</p>
+            </details>
+            <details>
+              <summary>What happens after the flowering season?</summary>
+              <p>GTS charts and year comparisons work year-round. The active entries and their thresholds
+                determine which tips appear. The forecast ends in December and GTS starts again at zero
+                in January. The <a href="components/faq.html#faq-winter-treatment">winter treatment reminder</a>
+                uses frost days that have already occurred.</p>
+            </details>
+            <details>
+              <summary>Is there a BeeLot app?</summary>
+              <p>Not yet. You can use BeeLot in your phone or tablet browser.</p>
+            </details>
+            <details>
+              <summary>Where does the weather data come from?</summary>
+              <p><a href="https://open-meteo.com">Open-Meteo</a> supplies daily mean air temperatures
+                at two metres above ground. BeeLot fills recent gaps in the archive with data from the forecast API.
+                The GTS is marked as provisional while it includes these values. BeeLot replaces them
+                with archive values when they become available on a subsequent request.</p>
+              <p>Historical reanalysis combines observations and weather models to calculate values for your location.
+                You do not need a weather station at the apiary. See the
+                <a href="https://open-meteo.com/en/docs/historical-weather-api">Open-Meteo documentation</a>.</p>
+            </details>
+          </details>
+
+          <details>
+            <summary>Technical questions</summary>
+            <details id="faq-weather-cache">
+              <summary>Does every forecast download the temperatures again?</summary>
+              <p>Charts and forecasts share a browser cache for each location. Complete past years do not expire.
+                BeeLot fetches only missing years from Open-Meteo.</p>
+              <p>Changing the date or forecast length reuses temperatures and recalculates the forecast.
+                Increasing the number of previous years downloads only the extra years missing from the cache.
+                A new location or a cleared cache requires a fresh download.</p>
+              <p>For the current year, BeeLot downloads archive data from 1 January through
+                the latest available archive date. Stepping through cached days with + and −
+                uses local data and includes only days up to the selected date.</p>
+              <p>Current-year archive data is reused for up to six hours. Forecast API data is reused for
+                up to one hour. BeeLot refreshes expired data the next time it needs it.</p>
+            </details>
+            <details>
+              <summary>What is the difference between “Clear Cache” and “Clear Local Storage”?</summary>
+              <p>Both buttons are under Settings → System. “Clear Cache” removes cached weather and place names
+                for every site. Your locations, plants, forecast settings and frost reminder settings are retained.</p>
+              <p>“Clear Local Storage” removes all local BeeLot data, including locations, address suggestions,
+                language, custom plants, forecast and frost settings. Reloading then restores the defaults.</p>
+            </details>
+            <details>
+              <summary>How do I investigate a problem?</summary>
+              <p>Under Technical settings → System, select “Enable debug logging”. Go to the home page,
+                repeat the steps, then download the JSON log from settings. Turn logging off when
+                finished. Use “Clear log” to remove saved entries.</p>
+              <p>Logging is off by default. It records internal site IDs, weather requests, cache hits,
+                grid IDs, elevations, daily values and GTS comparisons. The log stays in your browser.
+                BeeLot never sends it automatically. Check the contents before sharing.</p>
+            </details>
+            <details>
+              <summary>How precise are the locations?</summary>
+              <p>BeeLot uses the coordinates shown on the map to five decimal places for weather
+                requests and cache keys. Earlier versions used two decimal places. BeeLot fetches
+                fresh weather data for each more precise position on first use.</p>
+              <p>Weather data resolution depends on the model. Open-Meteo adjusts temperatures
+                for the elevation at the selected point. The <a href="https://open-meteo.com/en/docs/historical-weather-api">Open-Meteo documentation</a>
+                explains the models and terrain adjustments.</p>
+            </details>
+            <details>
+              <summary>Why can nearby locations have different GTS values?</summary>
+              <p>Even a few hundred metres can put two sites on different weather model
+                grid points. Even at the same grid point, elevation adjustments can yield different
+                temperatures. Small differences in daily mean temperatures add up over the year.</p>
+              <p>BeeLot compares each pair of sites on the selected date. The difference in °Cd
+                shows how far apart their temperature sums are. Below 1 °Cd BeeLot gives only the
+                difference. “Level” means the displayed totals match. The day count shows how much earlier
+                the site with the higher total first reached or exceeded the other site's current total.
+                Adding another location leaves this comparison unchanged.</p>
+              <p>On cold days the GTS barely increases. A few degree days can then span several
+                calendar days. This does not imply the same difference in flowering dates.</p>
+            </details>
+            <details>
+              <summary>Which programming language does BeeLot use?</summary>
+              <p>BeeLot is a static website hosted on GitHub, written in HTML, JavaScript and CSS.
+                My first local implementation used Python.</p>
+            </details>
+            <details>
+              <summary>Known issues and solutions</summary>
+              <details>
+                <summary>Why do leap years have an extra data point?</summary>
+                <p>Leap years include 29 February. The charts align years by calendar date so that March
+                  to December remain comparable. For forecasts on 29 February, the value for a non-leap
+                  reference year is the average of 28 February and 1 March.</p>
+              </details>
+              <details>
+                <summary>Why can’t I click the plant names?</summary>
+                <p>A clickable plant needs a valid web link. Check the URL column under Settings → Forage plants
+                  and add a link beginning with <code>https://</code> or <code>http://</code>.</p>
+                <p>If you still see an older version after an update, try a full reload with Ctrl + F5
+                  on Windows or Linux. This is separate from the BeeLot weather cache.</p>
+                <p>“Reset” under Forage plants restores the supplied entries and replaces your edits.</p>
+              </details>
+            </details>
+          </details>
+
+          <details>
+            <summary>About the author</summary>
+            <p>I’m a computer scientist working in the automotive industry. I specialise in computer vision,
+              helping vehicles recognise their surroundings and respond appropriately.</p>
+            <p>I took up beekeeping in 2018, when I was over fifty. Social insects had fascinated me since
+              childhood. Why wait so long? I didn’t like honey. Then, at a friend’s annual Christmas Eve
+              breakfast in the late 2010s, I tried honey from her own bees. I was hooked.</p>
+            <p>I attended the annual beginners’ day in November at the
+              <a href="https://bienenkunde.uni-hohenheim.de" target="_blank" rel="noopener noreferrer">Landesanstalt für Bienenkunde der Uni Hohenheim</a>,
+              then took a beginners’ course at the
+              <a href="https://imker-esslingen.de" target="_blank" rel="noopener noreferrer">Imkerverein Esslingen</a>.</p>
+            <p>Since then I’ve enjoyed keeping bees, taking courses and exchanging ideas with other beekeepers.
+              That’s how I came across the grassland temperature sum in early 2024. This is the first website I’ve built.</p>
+          </details>
+        </section>
+      </template>
+
+      <section class="faq-section">
         <details>
           <summary>Feedback</summary>
           <p>
-            Wenn ihr Verbesserungsvorschläge/Kommentare/Ideen habt oder
-            Bugs findet, schickt
-            mir selbige bitte per E-Mail
-            an <a href="mailto:info.beelot@gmail.com" target="_blank" rel="noopener noreferrer">info.beelot@gmail.com</a>
+            Schickt mir Vorschläge, Kommentare, Ideen und Fehlermeldungen bitte per E-Mail an <a href="mailto:info.beelot@gmail.com" target="_blank" rel="noopener noreferrer">info.beelot@gmail.com</a>
           </p>
         </details>
 
       </section>
 
-      <section class="weiterfuehrende-quellen">
+      <section class="weiterfuehrende-quellen" translate="no" lang="de">
         <h1>Links</h1>
         <ul>
           <li>

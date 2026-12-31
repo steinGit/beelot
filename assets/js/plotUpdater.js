@@ -5,6 +5,8 @@
  * Responsible for orchestrating the steps to fetch, compute, and plot the data
  */
 
+import { debugEvent, debugGts } from "./debug.js";
+import { t, displayLocation, displayCountry, locale, shortDate } from "./i18n.js";
 import { plotData, plotDailyTemps, plotMultipleYearData } from './charts.js';
 import { HISTORICAL_DATA_START_YEAR, isOpenMeteoError } from './dataService.js';
 import {
@@ -72,7 +74,6 @@ export class PlotUpdater {
     this.displayGeneration = 0;
     this.locationGenerations = new Map();
     this.verbose = false;
-    this.debugGts = false; // set to true for temporary debugging only.
     this.locationId = locationId;
     this.ortInput = ortInput;
     this.datumInput = datumInput;
@@ -147,7 +148,6 @@ export class PlotUpdater {
     // Display freshness is global; storage freshness is specific to the location.
     const execution = new PlotUpdater(this);
     execution.verbose = this.verbose;
-    execution.debugGts = this.debugGts;
     const viewSettings = this.getViewSettings();
     execution.request = Object.freeze({
       timeframe: this.zeitraumSelect.value,
@@ -197,32 +197,28 @@ export class PlotUpdater {
       // Step 6) fetchStartDate & recentStartDate
       const { fetchStartDate, recentStartDate } = this.step6ComputeFetchDates(endDate);
 
+      debugEvent("plot.start", {
+        site: this.locationId, start: formatDateLocal(plotStartDate), end: formatDateLocal(endDate),
+        years: this.request.yearRange, minimum: this.request.showMinimumTemps,
+        forecastYears: this.request.predictionSettings?.historyYears,
+        forecastDays: this.request.predictionSettings?.horizonDays
+      });
       // Step 7) fetch data
-      const { allDates, allTemps } = await this.step7FetchAllData(
+      const { allDates, allTemps, provisional } = await this.step7FetchAllData(
         lat, lon, fetchStartDate, endDate, recentStartDate
       );
-      clearServiceFailure(OPEN_METEO_SOURCE);
-      if (this.ergebnisTextEl) {
+      if (this.canDisplay()) clearServiceFailure(OPEN_METEO_SOURCE);
+      if (this.canDisplay() && this.ergebnisTextEl) {
         this.ergebnisTextEl.classList.remove("service-error-text");
       }
       if (allDates.length === 0) return;
-      if (this.debugGts) {
-        console.log("[GTS DEBUG] endDate", formatDateLocal(endDate));
-        console.log("[GTS DEBUG] allDates tail", allDates.slice(-7));
-        console.log("[GTS DEBUG] allTemps tail", allTemps.slice(-7));
-      }
 
       // Step 8) GTS calculations
       const gtsResults = this.step8CalculateGTS(allDates, allTemps);
-      if (this.debugGts) {
-        console.log("[GTS DEBUG] gtsResults tail", gtsResults.slice(-7));
-      }
+      debugGts(this.locationId, allDates, allTemps, gtsResults);
       // Step 9) Filter GTS to [plotStartDate..endDate]
       const filteredResults = this.step9FilterGTS(gtsResults, plotStartDate, endDate);
       this.latestFilteredResults = filteredResults;
-      if (this.debugGts) {
-        console.log("[GTS DEBUG] filteredResults tail", filteredResults.slice(-7));
-      }
 
       // Step 10) If empty, bail
       if (filteredResults.length === 0) {
@@ -246,7 +242,7 @@ export class PlotUpdater {
       if (!this.canDisplay()) return;
 
       // Step 12) Update text
-      this.step12UpdateErgebnisText(gtsResults, endDate);
+      this.step12UpdateErgebnisText(gtsResults, endDate, provisional);
 
       // Step 13) Destroy old charts
       this.step13DestroyOldCharts();
@@ -258,15 +254,29 @@ export class PlotUpdater {
           this.weatherCacheStore, () => this.canDisplay()
         );
       } catch (error) {
+        debugEvent("prediction.error", { site: this.locationId });
         console.warn('[prediction] Historical prediction unavailable.', error);
         this.prediction = { points: [], error: error.message };
       }
       if (!this.canDisplay()) return;
 
       // Step 14) GTS chart creation
-      await this.step14CreateGTSChart(lat, lon, plotStartDate, endDate, filteredResults);
-      if (!this.canDisplay()) return;
-      await this.step14bUpdateGtsComparison();
+      let chartReady = false;
+      try {
+        await this.step14CreateGTSChart(lat, lon, plotStartDate, endDate, filteredResults);
+        if (!this.canDisplay()) return;
+        chartReady = true;
+        await this.step14bUpdateGtsComparison();
+      } catch (error) {
+        if (!isOpenMeteoError(error)) throw error;
+        if (!this.canDisplay()) return;
+        debugEvent("comparison.yearsUnavailable", { site: this.locationId });
+        if (!chartReady) {
+          await this.step14CreateGTSChart(lat, lon, plotStartDate, endDate, filteredResults, 1);
+        }
+        if (!this.canDisplay()) return;
+        this.renderComparisons(t("Für den Vergleich fehlen Wetterdaten der Vorjahre."));
+      }
       if (!this.canDisplay()) return;
 
       // Step 15) Temp chart creation
@@ -281,6 +291,7 @@ export class PlotUpdater {
             lat, lon, endDate, this.weatherCacheStore, localTodayMidnight
           );
         } catch (error) {
+          debugEvent("winter.error", { site: this.locationId });
           console.warn('[winterTreatment] Frost data unavailable.', error);
           this.winterTreatment = { error: error.message };
         }
@@ -290,6 +301,7 @@ export class PlotUpdater {
       if (this.canDisplay()) return this.winterTreatment;
 
     } catch (err) {
+      debugEvent("plot.error", { site: this.locationId, weather: isOpenMeteoError(err) });
       if (!this.canDisplay()) return;
       if (err && typeof err.message === "string" && err.message.includes("Canvas is already in use")) {
         return;
@@ -298,15 +310,15 @@ export class PlotUpdater {
         this.showWeatherServiceMessage();
         return;
       }
-      this.ergebnisTextEl.textContent = "Ein Fehler ist aufgetreten. Bitte versuche es später erneut.";
+      this.ergebnisTextEl.textContent = t("Ein Fehler ist aufgetreten. Bitte versuche es später erneut.");
       if (this.hinweisSection) {
-        this.hinweisSection.innerHTML = "<h2>Imkerliche Information</h2>";
+        this.hinweisSection.innerHTML = `<h2>${t("Imkerliche Information")}</h2>`;
         const errorLine = document.createElement("p");
         errorLine.style.color = "var(--text-danger-color)";
         const message = err && typeof err.message === "string"
           ? err.message
-          : "Unbekannter Fehler";
-        errorLine.textContent = `Es ist ein Fehler aufgetreten: ${message}`;
+          : t("Unbekannter Fehler");
+        errorLine.textContent = t("Es ist ein Fehler aufgetreten: ") + message;
         this.hinweisSection.appendChild(errorLine);
       }
     }
@@ -329,9 +341,8 @@ export class PlotUpdater {
   // plotUpdater.js, inside step1CheckLatLon():
   step1CheckLatLon(location) {
     if (!location.coordinates) {
-      // Replace textContent => innerHTML:
-    this.ergebnisTextEl.innerHTML = `
-      <span style="font-weight: normal; color: #202020;">Die <a href="components/faq.html" class="unstyled-link">Grünland-Temperatur-Summe</a> wird berechnet wenn ein Ort ausgewählt ist.</span>`;
+      this.ergebnisTextEl.innerHTML = `
+        <span style="font-weight: normal; color: #202020;">${t("Die")} <a href="components/faq.html" class="unstyled-link">${t("Grünland-Temperatur-Summe")}</a> ${t("wird berechnet wenn ein Ort ausgewählt ist.")}</span>`;
 
       if (this.chartGTS) {
         this.chartGTS.destroy();
@@ -343,8 +354,8 @@ export class PlotUpdater {
       }
 
       if (this.hinweisSection) {
-        this.hinweisSection.innerHTML = `<h2>Imkerliche Information</h2>
-          <p style="color: var(--text-muted-color);">Kein Standort definiert.</p>`;
+        this.hinweisSection.innerHTML = `<h2>${t("Imkerliche Information")}</h2>
+          <p style="color: var(--text-muted-color);">${t("Kein Standort definiert.")}</p>`;
       }
       return false;
     }
@@ -374,7 +385,7 @@ export class PlotUpdater {
       return null;
     }
     if (endDate.getTime() > localTodayMidnight.getTime()) {
-      alert("Das Datum darf nicht in der Zukunft liegen.");
+      alert(t("Das Datum darf nicht in der Zukunft liegen."));
       const formattedDate = formatDateLocal(localTodayMidnight);
       this.datumInput.value = formattedDate;
       this.datumInput.max = formattedDate;
@@ -401,8 +412,14 @@ export class PlotUpdater {
    */
   async step4aFetchAndDisplayLocationName(lat, lon) {
     if (this.locationNameOutput) {
-      this.locationNameOutput.textContent = "Standortname wird ermittelt...";
+      this.locationNameOutput.textContent = t("Standortname wird ermittelt...");
       this.locationNameOutput.classList.remove("service-error-text");
+      const address = this.getLocation()?.ui?.address;
+      if (address?.postalCenter && address.postalCode) {
+        const area = [address.postalCode, address.city, displayCountry(address.country)].filter(Boolean);
+        this.locationNameOutput.textContent = t("PLZ-Schwerpunkt: ") + area.join(", ");
+        return;
+      }
       const locationName = await this.locationFetcher.getLocationName(lat, lon);
       if (locationName === null) {
         if (this.canDisplay()) {
@@ -412,7 +429,7 @@ export class PlotUpdater {
         return;
       }
       if (this.canDisplay()) {
-        this.locationNameOutput.textContent = "In der Nähe von: " + locationName;
+        this.locationNameOutput.textContent = t("In der Nähe von: ") + locationName;
       }
       this.storeCalculations((current) => {
         current.calculations.locationLabel = locationName;
@@ -453,10 +470,10 @@ export class PlotUpdater {
    * @param {Date} fetchStartDate - Start date for fetching data.
    * @param {Date} endDate - End date for fetching data.
    * @param {Date} recentStartDate - Start date for recent data.
-   * @returns {Promise<Object>} - An object containing allDates and allTemps arrays.
+   * @returns {Promise<Object>} - Daily temperatures and their provisional status.
    */
   async step7FetchAllData(lat, lon, fetchStartDate, endDate, recentStartDate) {
-    const { allDates, allTemps } = await fetchMergedWeatherData(
+    const weather = await fetchMergedWeatherData(
       lat,
       lon,
       fetchStartDate,
@@ -465,11 +482,11 @@ export class PlotUpdater {
       this.weatherCacheStore
     );
 
-    if (allTemps.length === 0 && this.canDisplay()) {
-      alert("Keine Daten gefunden. Anderen Ort oder anderes Datum wählen.");
+    if (weather.allTemps.length === 0 && this.canDisplay()) {
+      alert(t("Keine Daten gefunden. Anderen Ort oder anderes Datum wählen."));
     }
 
-    return { allDates, allTemps };
+    return weather;
   }
 
   /**
@@ -511,8 +528,7 @@ export class PlotUpdater {
       const formattedDate = formatDateLocal(endDate);
       this.ergebnisTextEl.innerHTML = `
         <span style="color: #700000;">
-          Die Grünland-Temperatur-Summe konnte am ${formattedDate} nicht berechnet werden,
-          da für eine "Summe" noch keine Daten zur Verfügung stehen 😉.
+          ${t("Für den {date} liegen noch keine Daten zur Berechnung der Grünland-Temperatur-Summe vor.", { date: formattedDate })}
         </span>
       `;
 
@@ -525,8 +541,8 @@ export class PlotUpdater {
         this.chartTemp = null;
       }
       if (this.hinweisSection) {
-        this.hinweisSection.innerHTML = `<h2>Imkerliche Information</h2>
-          <p style="color: var(--text-muted-color);">Keine ausreichenden Daten zur Berechnung vorhanden.</p>`;
+        this.hinweisSection.innerHTML = `<h2>${t("Imkerliche Information")}</h2>
+          <p style="color: var(--text-muted-color);">${t("Keine ausreichenden Daten zur Berechnung vorhanden.")}</p>`;
       }
       return false;
     }
@@ -561,10 +577,11 @@ export class PlotUpdater {
    * Step 12: Update the result text based on GTS results.
    * @param {Array<Object>} gtsResults - Array of GTS results.
    * @param {Date} endDate - End date for reference in messages.
+   * @param {boolean} provisional - Whether forecast data filled any gaps in this total.
    */
-  step12UpdateErgebnisText(gtsResults, endDate) {
-    // Use Intl.DateTimeFormat for stable German long date output across browsers.
-    const formattedDate = new Intl.DateTimeFormat("de-DE", {
+  step12UpdateErgebnisText(gtsResults, endDate, provisional = false) {
+    // Use Intl.DateTimeFormat for stable long date output across browsers.
+    const formattedDate = new Intl.DateTimeFormat(locale, {
       day: "2-digit",
       month: "long",
       year: "numeric"
@@ -579,21 +596,22 @@ export class PlotUpdater {
     const isToday = formatDateLocal(endDate) === localTodayStr;
     const dateColor = isToday ? "#206020" : "#802020";
     const dateWeight = "bold";
-    const betragenStr = isToday ? "beträgt" : "betrug";
+    const betragenStr = isToday ? t("beträgt") : t("betrug");
 
     const heuteButtonHtml = isToday
       ? ""
       : `
         <br />
-        <button id="ergebnis-heute" type="button">heute</button>
+        <button id="ergebnis-heute" type="button">${t("heute")}</button>
       `;
 
     this.ergebnisTextEl.innerHTML = `
-      <span style="font-weight: normal; color: #202020;">Die <a href="components/faq.html" class="unstyled-link">Grünland-Temperatur-Summe</a> am </span>
+      <span style="font-weight: normal; color: #202020;">${t("Die")} <a href="components/faq.html" class="unstyled-link">${t("Grünland-Temperatur-Summe")}</a> ${t("am")} </span>
       <span style="font-weight: ${dateWeight}; color: ${dateColor};">${formattedDate}</span>
       <span style="font-weight: normal; color: #202020;"> ${betragenStr} </span>
-      <span style="font-weight: bold; color: darkgreen;">${lastGTS.toFixed(1)}</span>
-      <span class="gts-unit-tooltip" title="Einheit der Grünland-Temperatur-Summe: Grad-Tage (°C·d)">°Cd</span>
+      <span style="font-weight: bold; color: darkgreen;">${lastGTS.toLocaleString(locale, { useGrouping: false, minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+      <span class="gts-unit-tooltip" title="${t("Einheit der Grünland-Temperatur-Summe: Grad-Tage (°C·d)")}">°Cd</span>
+      ${provisional ? `<small>${t("(vorläufig, mit Vorhersagedaten)")}</small>` : ""}
       ${heuteButtonHtml}
       <span id="gts-year-comparison"></span>
     `;
@@ -622,14 +640,14 @@ export class PlotUpdater {
    * @param {Date} plotStartDate - Start date for plotting.
    * @param {Date} endDate - End date for plotting.
    * @param {Array<Object>} filteredResults - Filtered GTS results.
+   * @param {number} yearRange - Number of years, falling back to one if reference data is missing.
    */
-  async step14CreateGTSChart(lat, lon, plotStartDate, endDate, filteredResults) {
+  async step14CreateGTSChart(lat, lon, plotStartDate, endDate, filteredResults, yearRange = this.request.yearRange) {
     const viewKey = this.buildGtsViewKey(endDate);
     if (this.gtsPlotContainer.style.display === "none") {
       return;
     }
 
-    const yearRange = this.request.yearRange;
     const predictionEnabled = this.request.predictionSettings?.showPrediction === true;
     const prediction = predictionEnabled ? this.prediction : null;
     const plottedResults = appendPrediction(filteredResults, prediction);
@@ -779,198 +797,43 @@ export class PlotUpdater {
     if (comparisons.length > 0) {
       const orderedComparisons = comparisons.slice().sort((a, b) => a.year - b.year);
       const parts = orderedComparisons.map((item, index) => {
-        const prefix = index === 0 ? "Gegenüber" : "gegenüber";
+        const prefix = index === 0 ? t("Gegenüber") : t("gegenüber");
         if (item.relation === "equal") {
-          return `${prefix} ${item.year} etwa gleich`;
+          return t("{prefix} {year} etwa gleich", { prefix, year: item.year });
         }
         const speedWord = item.relation === "faster" ? "schneller" : "langsamer";
-        return `${prefix} ${item.year} um ${item.delta} Tage ${speedWord}`;
+        return t("{prefix} {year} um {days} Tage {speed}", {
+          prefix, year: item.year, days: item.delta, speed: t(speedWord)
+        });
       });
-      const sentence = `<strong>Vegetationsentwicklung ${currentYear}:</strong><br>${parts.join(",<br>")}.`;
+      const sentence = `<strong>${t("Vegetationsentwicklung {year}:", { year: currentYear })}</strong><br>${parts.join(",<br>")}.`;
       comparisonHtml = `<span class="gts-comparison-spacer"></span><span class="gts-comparison">${sentence}</span>`;
     }
 
-    const locations = getLocationsInOrder();
-    if (locations.length > 1) {
-      const currentLocation = getLocationById(this.locationId);
-      const candidates = locations.map((location) => {
-        const selectedDateStr = location.ui?.selectedDate;
-        const selectedDate = selectedDateStr
-          ? parseDateStringLocal(selectedDateStr)
-          : null;
-        const currentGts = this.findGtsValueForDate(location.calculations?.gtsResults, selectedDate);
-        return {
-          location,
-          selectedDate,
-          currentGts
-        };
-      }).filter((entry) => entry.selectedDate && Number.isFinite(entry.currentGts));
+    if (this.canDisplay()) this.renderComparisons(comparisonHtml);
+  }
 
-      if (candidates.length > 1) {
-        const reference = candidates.reduce((best, entry) => {
-          if (!best || entry.currentGts > best.currentGts) {
-            return entry;
-          }
-          return best;
-        }, null);
+  renderComparisons(comparisonHtml) {
+    const comparisonEl = this.ergebnisTextEl?.querySelector("#gts-year-comparison");
+    if (!comparisonEl) return;
+    comparisonEl.innerHTML = comparisonHtml ? `<br>${comparisonHtml}` : "";
+    const sites = document.createElement("span");
+    sites.id = "gts-location-comparison";
+    sites.dataset.date = formatDateLocal(this.currentEndDate);
+    sites.dataset.site = this.locationId;
+    comparisonEl.append(sites);
+    this.refreshLocationComparison(this.currentEndDate);
+  }
 
-        if (reference && reference.location?.calculations?.gtsResults) {
-          const referenceDate = reference.selectedDate;
-          const referenceCurve = reference.location.calculations.gtsResults;
-          const referenceStamp = this.getUtcDayStamp(referenceDate);
-
-          const deltaById = new Map();
-          candidates.forEach((entry) => {
-            const targetGts = entry.currentGts;
-            let matchDate = null;
-            for (const item of referenceCurve) {
-              if (!Number.isFinite(item.gts)) {
-                continue;
-              }
-              if (Number(item.gts) >= targetGts) {
-                matchDate = parseDateStringLocal(item.date);
-                break;
-              }
-            }
-            if (!matchDate) {
-              matchDate = referenceDate;
-            }
-            const deltaDays = Math.max(
-              0,
-              Math.round((referenceStamp - this.getUtcDayStamp(matchDate)) / 86400000)
-            );
-            deltaById.set(entry.location.id, deltaDays);
-          });
-
-          const comparisonsByKey = new Map();
-          const MIN_COMPARE_GTS = 10;
-          const GTS_EQUAL_EPSILON = 1.0;
-
-          const comparisonMap = new Map();
-          candidates.forEach((entry) => {
-            comparisonMap.set(entry.location.id, new Map());
-          });
-
-          for (let i = 0; i < candidates.length; i++) {
-            const left = candidates[i];
-            for (let j = i + 1; j < candidates.length; j++) {
-              const right = candidates[j];
-              if (!(left.currentGts > MIN_COMPARE_GTS && right.currentGts > MIN_COMPARE_GTS)) {
-                continue;
-              }
-              if (Math.abs(left.currentGts - right.currentGts) < GTS_EQUAL_EPSILON) {
-                comparisonMap.get(left.location.id).set(right.location.id, { relation: "gleich", days: 0 });
-                comparisonMap.get(right.location.id).set(left.location.id, { relation: "gleich", days: 0 });
-                continue;
-              }
-              const deltaLeft = deltaById.get(left.location.id);
-              const deltaRight = deltaById.get(right.location.id);
-              if (!Number.isFinite(deltaLeft) || !Number.isFinite(deltaRight)) {
-                continue;
-              }
-              const diff = Math.abs(deltaLeft - deltaRight);
-              if (deltaLeft < deltaRight) {
-                comparisonMap.get(left.location.id).set(right.location.id, { relation: "schneller", days: diff });
-                comparisonMap.get(right.location.id).set(left.location.id, { relation: "langsamer", days: diff });
-              } else {
-                comparisonMap.get(left.location.id).set(right.location.id, { relation: "langsamer", days: diff });
-                comparisonMap.get(right.location.id).set(left.location.id, { relation: "schneller", days: diff });
-              }
-            }
-          }
-
-          const gtsById = new Map(candidates.map((entry) => [entry.location.id, entry.currentGts]));
-          const groupedComparisons = [];
-
-          const appendToGroup = (relation, days, targetName, targetGts) => {
-            if (relation === "gleich") {
-              for (const group of groupedComparisons) {
-                if (group.relation !== "gleich" || group.days !== 0) {
-                  continue;
-                }
-                const isCompatible = group.targets.every((existing) =>
-                  Math.abs(existing.gts - targetGts) < GTS_EQUAL_EPSILON
-                );
-                if (isCompatible) {
-                  group.targets.push({ name: targetName, gts: targetGts });
-                  return;
-                }
-              }
-              groupedComparisons.push({
-                relation: "gleich",
-                days: 0,
-                targets: [{ name: targetName, gts: targetGts }]
-              });
-              return;
-            }
-            const key = `${relation}|${days}`;
-            if (!comparisonsByKey.has(key)) {
-              comparisonsByKey.set(key, {
-                relation,
-                days,
-                targets: []
-              });
-              groupedComparisons.push(comparisonsByKey.get(key));
-            }
-            comparisonsByKey.get(key).targets.push({ name: targetName, gts: targetGts });
-          };
-
-          locations.forEach((target) => {
-            if (!currentLocation || target.id === currentLocation.id) {
-              return;
-            }
-            const targetName = target.name || "Standort";
-            const currentComparisons = currentLocation
-              ? comparisonMap.get(currentLocation.id)
-              : null;
-            const comparison = currentComparisons ? currentComparisons.get(target.id) : null;
-            if (!comparison) {
-              return;
-            }
-            const targetGts = gtsById.get(target.id);
-            if (!Number.isFinite(targetGts)) {
-              return;
-            }
-            appendToGroup(comparison.relation, comparison.days, targetName, targetGts);
-          });
-
-          const lines = [];
-          const currentName = currentLocation ? currentLocation.name : "Standort";
-          const safeCurrentName = this.escapeHtml(currentName);
-          groupedComparisons.forEach((group) => {
-            if (group.targets.length === 0) {
-              return;
-            }
-            if (group.relation === "gleich") {
-              const targets = group.targets.map((item) => this.escapeHtml(item.name)).join(" und ");
-              lines.push(`${safeCurrentName} ist gleichauf mit ${targets}.`);
-              return;
-            }
-            if (group.days === 0) {
-              const targets = group.targets.map((item) => this.escapeHtml(item.name)).join(" und ");
-              lines.push(`${safeCurrentName} ist mit ${targets} gleichauf.`);
-              return;
-            }
-            const targets = group.targets.map((item) => this.escapeHtml(item.name)).join(" und ");
-            lines.push(`${safeCurrentName} ist um ${group.days} Tage ${group.relation} als ${targets}.`);
-          });
-
-          if (lines.length > 0) {
-            if (!comparisonHtml) {
-              comparisonHtml = `<span class="gts-comparison-spacer"></span>`;
-            } else {
-              comparisonHtml += `<span class="gts-comparison-spacer"></span>`;
-            }
-            comparisonHtml += `<span class="gts-comparison"><strong>Vegetationsentwicklung der Standorte:</strong><br>${lines.join("<br>")}</span>`;
-          }
-        }
-      }
-    }
-
-    if (!comparisonHtml || !this.canDisplay()) {
-      return;
-    }
-    comparisonEl.innerHTML = `<br>${comparisonHtml}`;
+  // Background weather requests may finish after the active chart is drawn.
+  refreshLocationComparison(endDate) {
+    const sites = this.ergebnisTextEl?.querySelector("#gts-location-comparison");
+    if (!sites || sites.dataset.date !== formatDateLocal(endDate) || sites.dataset.site !== this.locationId) return;
+    const lines = this.locationComparisonLines(endDate);
+    const breakBefore = sites.previousElementSibling ? "" : "<br>";
+    sites.innerHTML = lines.length
+      ? `${breakBefore}<span class="gts-comparison-spacer"></span><span class="gts-comparison"><strong>${t("GTS im Standortvergleich:")}</strong><br>${lines.join("<br>")}</span>`
+      : "";
   }
 
   getCachedMultiYearData(viewKey) {
@@ -1056,28 +919,72 @@ export class PlotUpdater {
     return Date.UTC(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate());
   }
 
-  findGtsValueForDate(gtsResults, selectedDate) {
-    if (!Array.isArray(gtsResults) || !(selectedDate instanceof Date)) {
-      return null;
-    }
-    const targetStamp = this.getUtcDayStamp(selectedDate);
-    let latestValue = null;
-    let latestStamp = null;
-    for (const item of gtsResults) {
-      const parsed = parseDateStringLocal(item.date);
-      if (!parsed) {
+  locationComparisonLines(endDate) {
+    const date = formatDateLocal(endDate);
+    const sites = getLocationsInOrder().flatMap(location => {
+      const curve = location.calculations?.gtsResults;
+      if (location.ui?.selectedDate !== date || !Array.isArray(curve)) return [];
+      // A background refresh may still hold the previous day's data.
+      const total = curve.find(point => point.date === date)?.gts;
+      if (!Number.isFinite(total) || total <= 10) return [];
+      // Bind each occurrence to the site, even when two sites have the same name.
+      const label = this.escapeHtml(displayLocation(location.name || t("Standort")));
+      const name = `<span data-gts-location="${this.escapeHtml(location.id)}">${label}</span>`;
+      return [{ id: location.id, name, curve, total }];
+    });
+    const current = sites.find(site => site.id === this.locationId);
+    if (!current) return [];
+
+    const lines = [];
+    const equal = [];
+    const format = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
+    for (const other of sites) {
+      if (other === current) continue;
+      const difference = Math.abs(current.total - other.total);
+      if (difference === 0) {
+        debugEvent("comparison.equal", {
+          site: current.id, other: other.id, date, total: current.total, otherTotal: other.total
+        });
+        equal.push(other.name);
         continue;
       }
-      const stamp = this.getUtcDayStamp(parsed);
-      if (stamp === targetStamp) {
-        return Number(item.gts);
+
+      // Each pair has its own reference curve. A third site's temperature
+      // history must never affect when these two sites crossed a threshold.
+      const [higher, lower] = current.total > other.total ? [current, other] : [other, current];
+      const values = { higher: higher.name, lower: lower.name, difference: format.format(difference) };
+      if (difference < 1) {
+        debugEvent("comparison.close", {
+          site: current.id, other: other.id, date, total: current.total, otherTotal: other.total
+        });
+        lines.push(t("{higher} und {lower} sind fast gleichauf ({higher} liegt um {difference} °Cd höher).", values));
+        continue;
       }
-      if (stamp <= targetStamp && (latestStamp === null || stamp > latestStamp)) {
-        latestStamp = stamp;
-        latestValue = Number(item.gts);
+      const crossing = higher.curve.find(point =>
+        point.date <= date && Number.isFinite(point.gts) && point.gts >= lower.total
+      );
+      const reached = parseDateStringLocal(crossing?.date);
+      if (!reached) continue;
+      const days = (this.getUtcDayStamp(endDate) - this.getUtcDayStamp(reached)) / 86400000;
+      debugEvent("comparison.result", {
+        site: current.id, other: other.id, date, total: current.total, otherTotal: other.total,
+        higher: higher.id, crossing: crossing.date, days
+      });
+      if (days === 0) {
+        lines.push(t("{higher} liegt um {difference} °Cd über {lower}.", values));
+      } else {
+        const interval = days === 1 ? t("1 Tag früher") : t("{days} Tage früher", { days });
+        lines.push(t("{higher} (+{difference} °Cd) erreichte die GTS von {lower} am {date} ({interval}).", {
+          ...values, date: shortDate(reached), interval
+        }));
       }
     }
-    return Number.isFinite(latestValue) ? latestValue : null;
+    if (equal.length) {
+      lines.push(t("{current} ist gleichauf mit {targets}.", {
+        current: current.name, targets: equal.join(t(" und "))
+      }));
+    }
+    return lines;
   }
 
   escapeHtml(value) {
@@ -1117,7 +1024,7 @@ export class PlotUpdater {
         if (!this.canDisplay()) return;
         console.warn('[temperature] Daily minima unavailable.', error);
         if (status) {
-          status.textContent = 'Tagesminimaltemperaturen konnten nicht geladen werden. Bitte erneut versuchen.';
+          status.textContent = t('Tagesminimaltemperaturen konnten nicht geladen werden. Bitte erneut versuchen.');
           status.hidden = false;
         }
       }

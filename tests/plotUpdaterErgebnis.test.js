@@ -30,6 +30,17 @@ describe('PlotUpdater Ergebnis heute button', () => {
     expect(ctx.ergebnisTextEl.querySelector('#ergebnis-heute')).toBeNull();
   });
 
+  test('marks a forecast-assisted total until the archive supplies the temperatures', () => {
+    const ctx = buildContext();
+    const update = provisional => PlotUpdater.prototype.step12UpdateErgebnisText.call(
+      ctx, [{ gts: 123.45 }], new Date(), provisional
+    );
+    update(true);
+    expect(ctx.ergebnisTextEl.textContent).toContain('vorläufig');
+    update(false);
+    expect(ctx.ergebnisTextEl.textContent).not.toContain('vorläufig');
+  });
+
   test('identifies Open-Meteo failures in red instead of claiming generic offline mode', () => {
     const ctx = buildContext();
 

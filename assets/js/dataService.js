@@ -5,6 +5,7 @@
  * Handles fetching and caching of historical and recent weather data.
  */
 
+import { debugEvent, debugWeather } from './debug.js';
 import {
     fetchWithTimeout,
     formatDateLocal,
@@ -12,32 +13,18 @@ import {
     parseDateStringLocal
 } from './utils.js';
 
-const DATA_SERVICE_DEBUG = false;
+// Use the precision shown on the map for both the URL and cache identity.
+// Fixed-width decimals also keep the old 0.01-degree cache keys separate.
+export const WEATHER_DECIMALS = 5;
+
+function weatherPoint(lat, lon) {
+    return { latitude: lat.toFixed(WEATHER_DECIMALS), longitude: lon.toFixed(WEATHER_DECIMALS) };
+}
+
 export const HISTORICAL_DATA_START_YEAR = 1940;
 export const CURRENT_YEAR_CACHE_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 export const RECENT_CACHE_MAX_AGE_MS = 60 * 60 * 1000;
 const CACHE_ENTRY_VERSION = 1;
-
-function debugLog(message) {
-    if (!DATA_SERVICE_DEBUG) {
-        return;
-    }
-    console.log(`[DEBUG dataService.js] ${message}`);
-}
-
-function debugWarn(message) {
-    if (!DATA_SERVICE_DEBUG) {
-        return;
-    }
-    console.warn(`[DEBUG dataService.js] ${message}`);
-}
-
-function debugError(message) {
-    if (!DATA_SERVICE_DEBUG) {
-        return;
-    }
-    console.error(`[DEBUG dataService.js] ${message}`);
-}
 
 export class OpenMeteoError extends Error {
     constructor(message, cause = null) {
@@ -147,7 +134,7 @@ export function getCachedData(key, cacheStore = null, maxAgeMs = null, now = Dat
         try {
             cached = JSON.parse(cached);
         } catch {
-            console.warn(`[dataService.js] Invalid JSON in cache for key '${key}', clearing entry.`);
+            console.warn('[dataService.js] Invalid JSON in weather cache, clearing entry.');
             localStorage.removeItem(key);
             return null;
         }
@@ -197,18 +184,109 @@ export function setCachedData(key, data, cacheStore = null, cachedAt = null) {
     localStorage.setItem(key, JSON.stringify(storedValue));
 }
 
-/**
- * Computes a cache key based on the provided parameters.
- * @param {string} type - The type of data (e.g., 'historical', 'recent').
- * @param {number} lat - Latitude, rounded to a precision of 0.01.
- * @param {number} lon - Longitude, rounded to a precision of 0.01.
- * @param {number|string} yearOrRange - The year (for static historical data) or a date range.
- * @returns {string} - The computed cache key.
- */
-function computeCacheKey(type, lat, lon, yearOrRange) {
-    const roundedLat = Math.round(lat * 100) / 100;
-    const roundedLon = Math.round(lon * 100) / 100;
-    return `${type}_${roundedLat}_${roundedLon}_${yearOrRange}`;
+function weatherPrefix(type, lat, lon, variable) {
+    const { latitude, longitude } = weatherPoint(lat, lon);
+    return `${type}${variable === 'temperature_2m_min' ? '_min' : ''}_${latitude}_${longitude}_`;
+}
+
+// Older versions saved a separate January-to-selection response for each click.
+// Reuse the longest fresh range and discard redundant prefixes in one storage write.
+export function cachedArchiveEnd(lat, lon, start, requiredEnd, cacheStore, variable) {
+    if (typeof cacheStore?.keys !== 'function') return null;
+    const prefix = weatherPrefix('historical', lat, lon, variable) + formatDateLocal(start) + '_';
+    const keys = [...cacheStore.keys()].filter(key => key.startsWith(prefix)).sort();
+    const now = Date.now();
+    const key = keys.reverse().find(candidate => {
+        const entry = cacheStore.get(candidate);
+        return entry?.cacheEntryVersion === CACHE_ENTRY_VERSION && Number.isFinite(entry.cachedAt)
+            && now - entry.cachedAt < CURRENT_YEAR_CACHE_MAX_AGE_MS;
+    });
+    if (!key) return null;
+    const end = parseDateStringLocal(key.slice(prefix.length));
+    if (!end || end < requiredEnd || end.getFullYear() !== start.getFullYear()) return null;
+
+    if (keys.length > 1) {
+        const daily = cacheStore.get(key).data?.daily;
+        if (Array.isArray(daily?.time) && Array.isArray(daily[variable])) {
+            // A missing value at the end must not invalidate an older complete prefix.
+            const cursor = new Date(start);
+            for (let i = 0; i < daily.time.length; i++) {
+                if (daily.time[i] !== formatDateLocal(cursor) || !Number.isFinite(daily[variable][i])) break;
+                cursor.setDate(cursor.getDate() + 1);
+            }
+            const firstMissing = prefix + formatDateLocal(cursor);
+            const redundant = keys.filter(other => other < key && other < firstMissing);
+            if (redundant.length) cacheStore.remove(...redundant);
+        }
+    }
+    return end;
+}
+
+// Share the network response, never the owning location's persistent cache.
+const pendingDownloads = new Map();
+
+async function downloadWeather(url, request) {
+    debugWeather('weather.request', request);
+    const response = await fetchWithTimeout(url);
+    const status = response.status;
+    if (!response.ok) {
+        const error = new OpenMeteoError(`Open-Meteo error: ${status} ${response.statusText}`);
+        if (request.type === 'historical' && status === 400) {
+            // A rejected end_date can include a more restrictive server cutoff.
+            // Keep the validated date only, never raw service error text.
+            const body = await response.json().catch(() => null);
+            const limit = typeof body?.reason === 'string'
+                ? /'end_date' is out of allowed range from \d{4}-\d{2}-\d{2} to (\d{4}-\d{2}-\d{2})$/.exec(body.reason)
+                : null;
+            if (limit) error.archiveEnd = parseDateStringLocal(limit[1]);
+        }
+        error.status = status;
+        throw error;
+    }
+    return { data: await response.json(), status };
+}
+
+// Keep cache identity, request coordinates and diagnostic metadata together.
+async function loadWeather(type, lat, lon, start, end, cacheStore, variable, fullYear = false) {
+    const { latitude, longitude } = weatherPoint(lat, lon);
+    const from = formatDateLocal(start);
+    const to = formatDateLocal(end);
+    const historical = type === 'historical';
+    const endpoint = historical
+        ? 'https://archive-api.open-meteo.com/v1/era5'
+        : 'https://api.open-meteo.com/v1/forecast';
+    const range = fullYear ? start.getFullYear() : `${from}_${to}`;
+    const key = weatherPrefix(type, lat, lon, variable) + range;
+    const maxAge = historical ? CURRENT_YEAR_CACHE_MAX_AGE_MS : RECENT_CACHE_MAX_AGE_MS;
+    const cached = getCachedData(key, cacheStore, fullYear ? null : maxAge);
+    const request = {
+        site: cacheStore?.locationId, type, variable, start: from, end: to,
+        latitude, longitude, decimals: WEATHER_DECIMALS, cached: Boolean(cached)
+    };
+    let status;
+    try {
+        let data = cached;
+        if (!cached) {
+            const params = new URLSearchParams({
+                latitude, longitude, start_date: from, end_date: to, daily: variable, timezone: 'Europe/Berlin'
+            });
+            const url = `${endpoint}?${params}`;
+            if (!pendingDownloads.has(url)) {
+                pendingDownloads.set(url, downloadWeather(url, request).finally(() => pendingDownloads.delete(url)));
+            }
+            ({ data, status } = await pendingDownloads.get(url));
+        }
+        ensureDailyData(data, cached ? type + '-cache' : type, variable);
+        if (!cached && !getCachedData(key, cacheStore, fullYear ? null : maxAge)) {
+            setCachedData(key, data, cacheStore, fullYear ? null : Date.now());
+        }
+        debugWeather('weather.result', request, data, status);
+        return data;
+    } catch (error) {
+        debugWeather('weather.error', request, null, error?.status ?? status);
+        if (isOpenMeteoError(error)) throw error;
+        throw new OpenMeteoError('Open-Meteo request failed.', error);
+    }
 }
 
 /**
@@ -221,7 +299,7 @@ function computeCacheKey(type, lat, lon, yearOrRange) {
  * @param {Date} end - End date.
  * @returns {Promise<Object>} - The fetched historical data.
  * @param {Object|null} cacheStore - Location-owned weather cache.
- * @param {boolean} allowForecastFallback - Permit recent data when today's archive fails.
+ * @param {boolean} allowForecastFallback - Permit a same-day forecast for direct callers.
  * @param {string} variable - Daily mean or minimum; each has independent cache keys.
  */
 export async function fetchHistoricalData(lat, lon, start, end, cacheStore = null, allowForecastFallback = true, variable = 'temperature_2m_mean') {
@@ -252,108 +330,23 @@ export async function fetchHistoricalData(lat, lon, start, end, cacheStore = nul
             );
         }
 
-        // Cache key for the entire year
-        const yearKey = computeCacheKey(variable === 'temperature_2m_min' ? 'historical_min' : 'historical', lat, lon, startYear);
-        const cachedYearData = getCachedData(yearKey, cacheStore);
-        if (cachedYearData) {
-            ensureDailyData(cachedYearData, "historical-cache", variable);
-            debugLog(`Cached full-year data found for ${yearKey}.`);
-            return extractDateRangeFromYearData(cachedYearData, start, end, variable);
-        }
-
-        // Fetch the full year if not cached
-        const fullYearStart = new Date(startYear, 0, 1);
-        const fullYearEnd = new Date(startYear, 11, 31);
-
-        debugLog(`Fetching full-year data for ${startYear}.`);
-
-        const data = await fetchHistoricalYear(lat, lon, fullYearStart, fullYearEnd, variable);
-        setCachedData(yearKey, data, cacheStore);
-
+        const data = await loadWeather(
+            'historical', lat, lon, new Date(startYear, 0, 1),
+            new Date(startYear, 11, 31), cacheStore, variable, true
+        );
         return extractDateRangeFromYearData(data, start, end, variable);
     }
 
-    // Handle current year as usual (date range caching)
-    const cacheKey = computeCacheKey(
-        variable === 'temperature_2m_min' ? 'historical_min' : 'historical',
-        lat,
-        lon,
-        `${formatDateLocal(start)}_${formatDateLocal(end)}`
-    );
-    const cachedData = getCachedData(
-        cacheKey,
-        cacheStore,
-        CURRENT_YEAR_CACHE_MAX_AGE_MS
-    );
-    if (cachedData) {
-        ensureDailyData(cachedData, "historical-cache", variable);
-        debugLog(`Historical data loaded from cache (key=${cacheKey}).`);
-        return cachedData;
-    }
-
-    debugLog(`Fetching historical data from ${start} to ${end}.`);
-
-    const roundedLat = Math.round(lat * 100) / 100;
-    const roundedLon = Math.round(lon * 100) / 100;
-    const url = `https://archive-api.open-meteo.com/v1/era5?latitude=${roundedLat}&longitude=${roundedLon}&start_date=${formatDateLocal(
-        start
-    )}&end_date=${formatDateLocal(end)}&daily=${variable}&timezone=Europe%2FBerlin`;
-
     try {
-        const response = await fetchWithTimeout(url);
-        if (!response.ok) {
-            throw new OpenMeteoError(`Open-Meteo error: ${response.status} ${response.statusText}`);
-        }
-        const data = await response.json();
-        ensureDailyData(data, "historical", variable);
-        setCachedData(cacheKey, data, cacheStore, Date.now());
-        return data;
+        return await loadWeather('historical', lat, lon, start, end, cacheStore, variable);
     } catch (error) {
-        debugError(`Error fetching historical data: ${error.message}`);
-        if (allowForecastFallback) {
-            const today = new Date();
-            today.setHours(0, 0, 0, 0);
-            if (end >= today) {
-                debugWarn("Falling back to forecast data for recent dates.");
-                return fetchRecentData(lat, lon, start, end, cacheStore, variable);
-            }
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        if (allowForecastFallback && start >= today && end >= today) {
+            debugEvent('weather.fallback', { site: cacheStore?.locationId, variable });
+            return fetchRecentData(lat, lon, start, end, cacheStore, variable);
         }
-        if (isOpenMeteoError(error)) {
-            throw error;
-        }
-        throw new OpenMeteoError("Open-Meteo request failed.", error);
-    }
-}
-
-/**
- * Fetches full-year historical data for a specific latitude, longitude, and year.
- * @param {number} lat - Latitude.
- * @param {number} lon - Longitude.
- * @param {Date} start - Start date (beginning of the year).
- * @param {Date} end - End date (end of the year).
- * @returns {Promise<Object>} - The full-year historical data.
- */
-async function fetchHistoricalYear(lat, lon, start, end, variable) {
-    const roundedLat = Math.round(lat * 100) / 100;
-    const roundedLon = Math.round(lon * 100) / 100;
-    const url = `https://archive-api.open-meteo.com/v1/era5?latitude=${roundedLat}&longitude=${roundedLon}&start_date=${formatDateLocal(
-        start
-    )}&end_date=${formatDateLocal(end)}&daily=${variable}&timezone=Europe%2FBerlin`;
-
-    try {
-        const response = await fetchWithTimeout(url);
-        if (!response.ok) {
-            throw new OpenMeteoError(`Open-Meteo error: ${response.status} ${response.statusText}`);
-        }
-        const data = await response.json();
-        ensureDailyData(data, "historical-year", variable);
-        return data;
-    } catch (error) {
-        debugError(`Error fetching full-year data: ${error.message}`);
-        if (isOpenMeteoError(error)) {
-            throw error;
-        }
-        throw new OpenMeteoError("Open-Meteo request failed.", error);
+        throw error;
     }
 }
 
@@ -396,39 +389,5 @@ export async function fetchRecentData(lat, lon, start, end, cacheStore = null, v
         throw new Error("Invalid start or end date provided.");
     }
 
-    const cacheKey = computeCacheKey(variable === 'temperature_2m_min' ? 'recent_min' : 'recent', lat, lon, `${formatDateLocal(start)}_${formatDateLocal(end)}`);
-    const cachedData = getCachedData(
-        cacheKey,
-        cacheStore,
-        RECENT_CACHE_MAX_AGE_MS
-    );
-    if (cachedData) {
-        ensureDailyData(cachedData, "recent-cache", variable);
-        debugLog(`Recent data loaded from cache (key=${cacheKey}).`);
-        return cachedData;
-    }
-
-    const roundedLat = Math.round(lat * 100) / 100;
-    const roundedLon = Math.round(lon * 100) / 100;
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${roundedLat}&longitude=${roundedLon}&start_date=${formatDateLocal(
-        start
-    )}&end_date=${formatDateLocal(end)}&daily=${variable}&timezone=Europe%2FBerlin`;
-
-    try {
-        const response = await fetchWithTimeout(url);
-        if (!response.ok) {
-            throw new OpenMeteoError(`Open-Meteo error: ${response.status} ${response.statusText}`);
-        }
-
-        const data = await response.json();
-        ensureDailyData(data, "recent", variable);
-        setCachedData(cacheKey, data, cacheStore, Date.now());
-        return data;
-    } catch (error) {
-        debugError(`Error fetching recent data: ${error.message}`);
-        if (isOpenMeteoError(error)) {
-            throw error;
-        }
-        throw new OpenMeteoError("Open-Meteo request failed.", error);
-    }
+    return loadWeather('recent', lat, lon, start, end, cacheStore, variable);
 }

@@ -1,6 +1,6 @@
 import { PlotUpdater } from '../assets/js/plotUpdater.js';
 import * as store from '../assets/js/locationStore.js';
-import { fetchHistoricalData, fetchRecentData } from '../assets/js/dataService.js';
+import { fetchHistoricalData, fetchRecentData, OpenMeteoError } from '../assets/js/dataService.js';
 import { plotData, plotDailyTemps, plotMultipleYearData } from '../assets/js/charts.js';
 import { buildYearData, buildFullYearData } from '../assets/js/logic.js';
 import { LocationNameFromGPS } from '../assets/js/location_name_from_gps.js';
@@ -84,6 +84,18 @@ beforeEach(() => {
     locationNameOutput: document.querySelector('#name'),
     getViewSettings: () => viewSettings
   });
+});
+
+test.each([1, 5])('unavailable reference years keep the active curve and total visible (range %i)', async yearRange => {
+  viewSettings.yearRange = yearRange;
+  fetchHistoricalData.mockResolvedValue(weather(10));
+  buildYearData.mockRejectedValueOnce(new OpenMeteoError('reference unavailable'));
+  await updater.run();
+  expect(plotData).toHaveBeenCalledTimes(1);
+  expect(buildYearData).toHaveBeenCalledTimes(1);
+  expect(document.querySelector('#result').textContent).toContain('10,00');
+  expect(document.querySelector('#result').textContent).toContain('Vorjahre');
+  expect(updateHinweisSection).toHaveBeenCalledTimes(1);
 });
 
 test('uses one prediction in hints and the GTS plot without changing measured results', async () => {
@@ -185,7 +197,7 @@ test('an unavailable frost record leaves GTS and the information section usable'
   fetchHistoricalData.mockResolvedValue(weather(10));
   await updater.run();
   expect(updateHinweisSection.mock.calls.at(-1)[2].winterTreatment).toEqual({ error: 'Missing minima' });
-  expect(document.querySelector('#result').textContent).toContain('10.0');
+  expect(document.querySelector('#result').textContent).toContain('10,00');
 });
 
 test('a stale frost response cannot replace the hints of another location', async () => {
@@ -250,7 +262,7 @@ test('a normal run stores calculations and displays both charts and hints', asyn
   expect(document.querySelector('.hinweis-section').textContent).toBe('10');
   expect(plotData).toHaveBeenCalledWith(result.filteredResults, { min: 0, max: 10 }, 'year', true);
   expect(plotDailyTemps).toHaveBeenCalledWith(result.temps.dates, [10, 10], { min: 10, max: 10 });
-  expect(document.querySelector('#result').textContent).toContain('10.0');
+  expect(document.querySelector('#result').textContent).toContain('10,00');
 });
 
 test('loads optional minima for the selected window and includes frost in the axis range', async () => {
@@ -341,7 +353,8 @@ test('a trailing missing historical temperature is repaired with recent data', a
   );
   expect(result).toEqual({
     allDates: historicalDates,
-    allTemps: [8, 10, 12]
+    allTemps: [8, 10, 12],
+    provisional: true
   });
 });
 

@@ -302,15 +302,20 @@
     >
       <div class="address-dialog">
         <h3 id="address-dialog-title">Adresse eingeben</h3>
+        <p id="address-hint">Ort oder PLZ genügt. Ohne Ort verwendet BeeLot den Schwerpunkt des PLZ-Gebiets.</p>
         <div class="address-fields">
-          <label for="address-strasse">Strasse:</label>
-          <input type="text" id="address-strasse" name="address-strasse" />
+          <label for="address-strasse">Straße:</label>
+          <input type="text" id="address-strasse" name="address-strasse" autocomplete="address-line1" />
+
+          <label for="address-plz">PLZ:</label>
+          <input type="text" id="address-plz" name="address-plz" autocomplete="postal-code"
+                 aria-describedby="address-hint" maxlength="20" />
 
           <label for="address-ort">Ort:</label>
-          <input type="text" id="address-ort" name="address-ort" />
+          <input type="text" id="address-ort" name="address-ort" autocomplete="address-level2" aria-describedby="address-hint" />
 
           <label for="address-land">Land:</label>
-          <input type="text" id="address-land" name="address-land" />
+          <input type="text" id="address-land" name="address-land" autocomplete="country-name" />
         </div>
         <p id="address-status" class="address-status" aria-live="polite"></p>
         <div id="address-choice-block" class="address-choice-block" style="display: none;">
@@ -319,6 +324,7 @@
           <button id="address-choice-apply-btn" type="button">Auswahl übernehmen</button>
         </div>
         <div class="address-actions">
+          <button id="address-clear-btn" type="button" hidden>Neue Suche</button>
           <button id="address-apply-btn" type="button">Adresse verwenden</button>
           <button id="address-close-btn" type="button" aria-label="Adressdialog schließen">Schließen</button>
         </div>

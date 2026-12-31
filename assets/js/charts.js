@@ -1,5 +1,6 @@
 // --- FILE: /home/fridtjofstein/privat/beelot/assets/js/charts.js ---
 
+import { t } from "./i18n.js";
 import { formatDateLocal, formatDayMonth, parseDateStringLocal } from './utils.js';
 import { createChart } from './chartManager.js';
 
@@ -201,7 +202,7 @@ const gtsXAxis = (labels, fontSize, canvas, predictionEnabled, year) => {
         },
         title: {
             display: true,
-            text: 'Datum (Tag.Monat)',
+            text: t('Datum (Tag.Monat)'),
             color: predictionEnabled ? '#ffffff' : undefined
         },
         ticks: {
@@ -216,7 +217,7 @@ const gtsTooltipLabel = (context, predicted) => {
     const formatted = Number.isFinite(value)
         ? new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value)
         : context.formattedValue;
-    return `${context.dataset.label}${predicted ? ' (Prädiktion)' : ''}: ${formatted} °Cd`;
+    return `${context.dataset.label}${predicted ? t(' (Prädiktion)') : ''}: ${formatted} °Cd`;
 };
 
 const parseColorToRgb = (color) => {
@@ -348,7 +349,7 @@ export function plotData(results, yRange = null, colorScheme = "queen", predicti
                     max: yRange ? yRange.max : undefined,
                     title: {
                         display: true,
-                        text: 'Grünland-Temperatur-Summe (°Cd)'
+                        text: t('Grünland-Temperatur-Summe (°Cd)')
                     },
                     ticks: {
                         font: {
@@ -420,7 +421,7 @@ export function plotDailyTemps(dates, temps, yRange = null, minimumTemps = null)
         data: {
             labels: labels,
             datasets: [{
-                label: `Tagesmitteltemperatur ${yearLabel}`,
+                label: `${t("Tagesmitteltemperatur")} ${yearLabel}`,
                 data: temps,
                 borderColor: 'rgba(20, 60, 60)',
                 backgroundColor: 'rgba(20, 60, 60, 0.2)',
@@ -429,7 +430,7 @@ export function plotDailyTemps(dates, temps, yRange = null, minimumTemps = null)
                 pointRadius: 5,
                 pointHoverRadius: 7
             }, ...(minimumTemps ? [{
-                label: `Tagesminimaltemperatur ${yearLabel}`,
+                label: `${t("Tagesminimaltemperatur")} ${yearLabel}`,
                 data: minimumTemps,
                 borderColor: 'blue',
                 backgroundColor: 'rgba(0, 0, 255, 0.2)',
@@ -453,7 +454,7 @@ export function plotDailyTemps(dates, temps, yRange = null, minimumTemps = null)
                     max: yRange ? yRange.max : undefined,
                     title: {
                         display: true,
-                        text: minimumTemps ? 'Temperatur (°C)' : 'Tagesmitteltemperatur (°C)'
+                        text: minimumTemps ? t('Temperatur (°C)') : t('Tagesmitteltemperatur (°C)')
                     },
                     ticks: {
                         font: {
@@ -464,7 +465,7 @@ export function plotDailyTemps(dates, temps, yRange = null, minimumTemps = null)
                 x: {
                     title: {
                         display: true,
-                        text: 'Datum (Tag.Monat)'
+                        text: t('Datum (Tag.Monat)')
                     },
                     ticks: xTickOptions
                 }
@@ -613,7 +614,7 @@ export function plotMultipleYearData(multiYearData, yRange = null, colorScheme =
                     max: yRange ? yRange.max : undefined,
                     title: {
                         display: true,
-                        text: 'Grünland-Temperatur-Summe (°Cd)'
+                        text: t('Grünland-Temperatur-Summe (°Cd)')
                     },
                     ticks: {
                         font: {
@@ -746,7 +747,7 @@ export function plotComparisonData(labels, series, yRange = null, exportDates = 
                     max: yRange ? yRange.max : undefined,
                     title: {
                         display: true,
-                        text: 'Grünland-Temperatur-Summe (°Cd)'
+                        text: t('Grünland-Temperatur-Summe (°Cd)')
                     },
                     ticks: {
                         font: {
@@ -757,7 +758,7 @@ export function plotComparisonData(labels, series, yRange = null, exportDates = 
                 x: {
                     title: {
                         display: true,
-                        text: 'Datum (Tag.Monat)'
+                        text: t('Datum (Tag.Monat)')
                     },
                     ticks: xTickOptions
                 }

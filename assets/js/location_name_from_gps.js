@@ -3,6 +3,7 @@
  * Handles reverse geocoding to convert GPS coordinates into human-readable location names with caching and verbose logging.
  */
 
+import { t, language } from "./i18n.js";
 import { fetchWithTimeout } from './utils.js';
 import {
   clearServiceFailure,
@@ -39,7 +40,7 @@ export class LocationNameFromGPS {
   _generateCacheKey(lat, lon) {
     const roundedLat = lat.toFixed(this.cachePrecision);
     const roundedLon = lon.toFixed(this.cachePrecision);
-    return `location_${roundedLat}_${roundedLon}`;
+    return `location_${language === "de" ? "" : language + "_"}${roundedLat}_${roundedLon}`;
   }
 
   /**
@@ -82,7 +83,7 @@ export class LocationNameFromGPS {
     try {
       const response = await fetchWithTimeout(url, {
         headers: {
-          'Accept-Language': 'de' // Set response language to German
+          'Accept-Language': language
         }
       });
 
@@ -94,7 +95,7 @@ export class LocationNameFromGPS {
 
       clearServiceFailure(NOMINATIM_REVERSE_SOURCE);
       if (data.error || !data.address) {
-        return 'Kein Ortsname für diese Koordinaten gefunden.';
+        return t('Kein Ortsname für diese Koordinaten gefunden.');
       }
 
       // Extract address components
@@ -121,7 +122,7 @@ export class LocationNameFromGPS {
 
       // Fallback if constructed name is empty
       if (!locationName) {
-        locationName = data.display_name || 'Unbekannter Standort';
+        locationName = data.display_name || t('Unbekannter Standort');
       }
 
       // Cache the result

@@ -4,6 +4,8 @@
  * des aktuellen Datums, der GTS-Kurve und der Tracht-Daten.
  */
 
+import { t, relativeDay, shortDate } from "./i18n.js";
+import { plantName } from "./plantNames.js";
 import { defaultTrachtData } from './tracht_data.js';
 import { normalizeTrachtData } from './trachtDataValidation.js';
 import { parseDateStringLocal } from './utils.js';
@@ -77,7 +79,8 @@ export async function updateHinweisSection(gtsResults, endDate, options = {}) {
     const TSUM_max = D_E[m] || TSUM_current;
 
     // 3) Load Tracht data => relevant_list
-    const trachtData = loadTrachtData("trachtData").filter(row => row.active);
+    const trachtData = loadTrachtData("trachtData").filter(row => row.active)
+        .map(row => ({ ...row, plant: plantName(row) }));
 
     const relevant_list = trachtData
         .filter(row => row.TS_start <= TSUM_max)
@@ -125,30 +128,30 @@ export async function updateHinweisSection(gtsResults, endDate, options = {}) {
     };
 
     // 6) Build HTML
-    let html = "<h2>Imkerliche Information</h2>\n";
+    let html = `<h2>${t("Imkerliche Information")}</h2>\n`;
     html += `
       <p class="prediction-controls">
-        <label for="prediction-horizon">Vorschau:</label>
+        <label for="prediction-horizon">${t("Vorschau:")}</label>
         <select id="prediction-horizon" name="prediction-horizon">
-          ${[14, 21, 28].map(days => `<option value="${days}"${days === F ? ' selected' : ''}>${days / 7} Wochen</option>`).join('')}
+          ${[14, 21, 28].map(days => `<option value="${days}"${days === F ? ' selected' : ''}>${t("{n} Wochen", { n: days / 7 })}</option>`).join('')}
         </select>
-        <span>(Prädiktion basiert auf dem Durchschnitt der letzten ${settings.historyYears} Jahre)</span>
+        <span>${t("(Prädiktion basiert auf dem Durchschnitt der letzten {n} Jahre)", { n: settings.historyYears })}</span>
       </p>
     `;
     if (options.prediction?.error) {
-        html += `<p role="status">Prädiktion nicht verfügbar: ${escapeHtml(options.prediction.error)}</p>`;
+        html += `<p role="status">${t("Prädiktion nicht verfügbar:")} ${escapeHtml(options.prediction.error)}</p>`;
     }
     html += `
       <p>
         <span class="small-gray-text">
-          <a href="components/einstellungen.html">Die Tracht Einstellungen können ergänzt oder modifiziert werden.</a>
+          <a href="components/einstellungen.html">${t("Die Tracht Einstellungen können ergänzt oder modifiziert werden.")}</a>
         </span>
       </p>
     `;
 
     const getRecommendationInfo = (row) => {
         const plantText = typeof row.plant === "string" ? row.plant : "";
-        const marker = "Empfehlung:";
+        const marker = plantText.startsWith("Recommendation:") ? "Recommendation:" : "Empfehlung:";
         const markerIndex = plantText.indexOf(marker);
         if (markerIndex === -1) {
             return { isRecommendation: false, cleanPlant: plantText };
@@ -166,7 +169,7 @@ export async function updateHinweisSection(gtsResults, endDate, options = {}) {
         return buildPlantLabel(adjusted);
     };
 
-    const recommendationPrefix = "💡 Empfehlung: ";
+    const recommendationPrefix = t("Empfehlung: ");
 
     const groupEntries = (list, getRelText) => {
         const groups = new Map();
@@ -196,28 +199,19 @@ export async function updateHinweisSection(gtsResults, endDate, options = {}) {
     // 6A) Rearview info
     if (rearview_list.length === 0) {
         noPastInfoLine = `<p style="color: var(--text-muted-color);">
-          Keine Information zu den letzten ${R} Tagen
+          ${t("Keine Information zu den letzten {days} Tagen", { days: R })}
         </p>`;
     } else {
-        const rearviewGroups = groupEntries(rearview_list, (row) => {
-            const absDays = Math.abs(row.days);
-            if (absDays === 0) {
-                return "Heute";
-            }
-            if (absDays === 1) {
-                return "Gestern";
-            }
-            return `Vor ${absDays} Tagen`;
-        });
+        const rearviewGroups = groupEntries(rearview_list, (row) => relativeDay(row.days));
         rearviewGroups.forEach((group) => {
             const plantList = group.plants.join(", ");
             const prefix = group.isRecommendation ? recommendationPrefix : "";
             const className = group.isRecommendation ? "imker-empfehlung-inline" : "";
             const timeHtml = buildTimeCell(
-                `${group.relText} am ${group.dateText}:`,
+                t("{relative} am {date}:", { relative: group.relText, date: group.dateText }),
                 `${group.dateText}:`
             );
-            if (group.relText === "Heute") {
+            if (group.relText === t("Heute")) {
                 const style = "font-weight: bold; color: var(--text-accent-color);";
                 pushRow(
                     timelineRows,
@@ -245,20 +239,14 @@ export async function updateHinweisSection(gtsResults, endDate, options = {}) {
     const n_forecasts = forecast_list.length
     if (n_forecasts > 0) {
         // We have some forecast items => do NOT show the “Danach:” part
-        const forecastGroups = groupEntries(forecast_list, (row) => {
-            const days = Number(row.days);
-            if (Number.isFinite(days) && days === 1) {
-                return "Morgen";
-            }
-            return `In ${row.days} Tagen`;
-        });
+        const forecastGroups = groupEntries(forecast_list, (row) => relativeDay(row.days));
         forecastGroups.forEach((group) => {
             const plantList = group.plants.join(", ");
             const prefix = group.isRecommendation ? recommendationPrefix : "";
             const className = group.isRecommendation ? "imker-empfehlung-inline" : "";
             const style = "font-weight: bold; color: #206020;";
             const timeHtml = buildTimeCell(
-                `${group.relText} am ${group.dateText}:`,
+                t("{relative} am {date}:", { relative: group.relText, date: group.dateText }),
                 `${group.dateText}:`
             );
             pushRow(
@@ -271,7 +259,7 @@ export async function updateHinweisSection(gtsResults, endDate, options = {}) {
         });
     } else {
         noFutureInfoLine = `<p style="color: var(--text-muted-color);">
-          Keine Information zu den nächsten ${F} Tagen
+          ${t("Keine Information zu den nächsten {days} Tagen", { days: F })}
         </p>`;
 
     }
@@ -315,7 +303,7 @@ export async function updateHinweisSection(gtsResults, endDate, options = {}) {
                     danachRows,
                     "",
                     `${labels}`,
-                    `bei GTS = ${gtsValue} °Cd`,
+                    t("bei GTS = {value} °Cd", { value: gtsValue }),
                     style
                 );
             });
@@ -332,8 +320,8 @@ export async function updateHinweisSection(gtsResults, endDate, options = {}) {
           <table class="imker-info-table">
             <tbody>
               <tr class="imker-info-header">
-                <th scope="col" class="imker-col-time">Datum</th>
-                <th scope="col" class="imker-col-content">Blütenstart / Empfehlung</th>
+                <th scope="col" class="imker-col-time">${t("Datum")}</th>
+                <th scope="col" class="imker-col-content">${t("Blütenstart / Empfehlung")}</th>
                 <th scope="col" class="imker-col-gts">GTS [°Cd]</th>
               </tr>
               ${timelineRows.join("\n")}
@@ -347,7 +335,7 @@ export async function updateHinweisSection(gtsResults, endDate, options = {}) {
     }
 
     if (danachRows.length > 0) {
-        html += `<p style="font-style: italic;">Danach:</p>`;
+        html += `<p style="font-style: italic;">${t("Danach:")}</p>`;
         html += `
           <table class="imker-info-table">
             <tbody>
@@ -479,9 +467,7 @@ function computeDatesForList(list, curve, dayNow, referenceDate) {
 function transform_to_month_day(dayIndex, dayNow, year) {
     const d = new Date(year, 0, 1, 12, 0, 0, 0);
     d.setDate(d.getDate() + (dayIndex - 1));
-    const dd = d.getDate();
-    const mm = d.getMonth() + 1;
-    return `${dd}.${mm}.`;
+    return shortDate(d);
 }
 
 function escapeHtml(value) {

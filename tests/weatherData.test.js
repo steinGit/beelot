@@ -38,8 +38,12 @@ describe("fetchMergedWeatherData", () => {
 
     expect(result).toEqual({
       allDates: ["2026-03-28", "2026-03-29", "2026-03-30"],
-      allTemps: [8, 9, 10]
+      allTemps: [8, 9, 10],
+      provisional: true
     });
+    expect(fetchRecentData).toHaveBeenCalledWith(
+      48, 9, new Date(2026, 2, 29), new Date(2026, 2, 29), null
+    );
   });
 
   test("uses recent data when a current historical request fails", async () => {
@@ -61,8 +65,25 @@ describe("fetchMergedWeatherData", () => {
       new Date(2026, 2, 30)
     );
 
-    expect(result).toEqual({ allDates: ["2026-03-30"], allTemps: [12] });
+    expect(result).toEqual({ allDates: ["2026-03-30"], allTemps: [12], provisional: true });
     expect(fetchRecentData).toHaveBeenCalledTimes(1);
+  });
+
+  test("requests disjoint gaps separately and preserves archived zeroes", async () => {
+    const dates = ["2026-03-28", "2026-03-29", "2026-03-30"];
+    fetchHistoricalData.mockResolvedValue({
+      daily: { time: dates, temperature_2m_mean: [null, 0, null] }
+    });
+    fetchRecentData.mockResolvedValueOnce({
+      daily: { time: [dates[0]], temperature_2m_mean: [3] }
+    }).mockResolvedValueOnce({
+      daily: { time: [dates[2]], temperature_2m_mean: [4] }
+    });
+    const first = new Date(2026, 2, 28);
+    const last = new Date(2026, 2, 30);
+    const result = await fetchMergedWeatherData(48, 9, first, last, first, null, new Date(2026, 2, 30, 12));
+    expect(result).toEqual({ allDates: dates, allTemps: [3, 0, 4], provisional: true });
+    expect(fetchRecentData.mock.calls.map(args => args.slice(2, 4))).toEqual([[first, first], [last, last]]);
   });
 
   test("rejects incomplete data instead of calculating with missing days", async () => {

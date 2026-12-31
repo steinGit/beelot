@@ -3,6 +3,8 @@
  * Handles event listeners and initial setup
  */
 
+import { debugEvent, debugGts } from "./debug.js";
+import { t, displayCountry, displayLocation, language, isLanguageSwitch } from "./i18n.js";
 import {
   ortInput,
   datumInput,
@@ -68,6 +70,7 @@ import {
   ServiceUnavailableError
 } from './externalServiceStatus.js';
 import {
+  resolvePostalAddress,
   buildAddressQueries,
   buildCanonicalAddressFromResult,
   collectPhotonSettlementCandidates,
@@ -124,22 +127,22 @@ function updateZeitraumSelect() {
   }
 
   // We'll always allow "Seit Jahresanfang"
-  const optYTD = new Option("Seit Jahresanfang", "ytd", false, false);
+  const optYTD = new Option(t("Seit Jahresanfang"), "ytd", false, false);
   zeitraumSelect.add(optYTD);
 
   // If we are >= 7 days into the year
   if (diffDays >= 7) {
-    const opt7 = new Option("1 Woche", "7", false, false);
+    const opt7 = new Option(t("1 Woche"), "7", false, false);
     zeitraumSelect.add(opt7);
   }
   // If we are >= 14 days into the year
   if (diffDays >= 14) {
-    const opt14 = new Option("2 Wochen", "14", false, false);
+    const opt14 = new Option(t("2 Wochen"), "14", false, false);
     zeitraumSelect.add(opt14);
   }
   // If we are >= 28 days into the year
   if (diffDays >= 28) {
-    const opt28 = new Option("4 Wochen", "28", false, false);
+    const opt28 = new Option(t("4 Wochen"), "28", false, false);
     zeitraumSelect.add(opt28);
   }
 
@@ -174,28 +177,6 @@ const PHOTON_FORWARD_SOURCE = "photon-forward";
 const ADDRESS_SUGGESTION_KEY = "beelotAddressSuggestion";
 const DEFAULT_ADDRESS_ZOOM = 12;
 const DEFAULT_ADDRESS_VIEWPORT_METERS = 1000;
-const ADDRESS_DEBUG_ENABLED = false;
-const addressDebugEntries = [];
-
-function logAddressDebug(message, payload = null) {
-  if (!ADDRESS_DEBUG_ENABLED) {
-    return;
-  }
-  const entry = {
-    timestamp: new Date().toISOString(),
-    message,
-    payload
-  };
-  addressDebugEntries.push(entry);
-  if (addressDebugEntries.length > 300) {
-    addressDebugEntries.splice(0, addressDebugEntries.length - 300);
-  }
-  if (payload === null) {
-    console.log(`[DEBUG address] ${message}`);
-    return;
-  }
-  console.log(`[DEBUG address] ${message}`, payload);
-}
 
 function loadAddressSuggestion() {
   try {
@@ -224,8 +205,7 @@ function getSuggestedAddressForActiveLocation() {
     return fallback;
   }
   const perLocation = normalizeAddressFormData(location.ui.address);
-  const hasLocationAddress = Boolean(perLocation.street || perLocation.city || perLocation.country);
-  if (!hasLocationAddress || (perLocation.country === "Deutschland" && !perLocation.street && !perLocation.city)) {
+  if (perLocation.country === "Deutschland" && !perLocation.street && !perLocation.city && !perLocation.postalCode) {
     return fallback;
   }
   return perLocation;
@@ -263,21 +243,19 @@ function settlementCandidateMatchesQuery(candidate, queryCity) {
   return citiesLikelyMatch(labelHead, queryCity);
 }
 
-async function geocodeAddress({ street, city, country, forcedSettlement = null }) {
-  const normalized = normalizeAddressFormData({ street, city, country });
-  if (!normalized.city) {
-    throw new Error("Bitte gib mindestens einen Ort an.");
+async function geocodeAddress({ street, city, country, postalCode, forcedSettlement = null }) {
+  const normalized = normalizeAddressFormData({ street, city, country, postalCode });
+  if (!normalized.city && !normalized.postalCode) {
+    throw new Error(t("Bitte gib einen Ort oder eine PLZ an."));
   }
-  logAddressDebug("geocodeAddress start", { normalized });
+  debugEvent("address.search", {
+    site: getActiveLocationId(), street: Boolean(normalized.street),
+    city: Boolean(normalized.city), postal: Boolean(normalized.postalCode)
+  });
 
-  const queries = buildAddressQueries(normalized);
+  const queries = normalized.postalCode ? [] : buildAddressQueries(normalized);
   const requireSettlement = !normalized.street;
   const countryCode = getCountryCodeForCountryName(normalized.country);
-  logAddressDebug("address queries generated", {
-    requireSettlement,
-    countryCode,
-    queries
-  });
   let first = null;
   let ambiguity = null;
   let photonSettlementCandidates = null;
@@ -301,6 +279,7 @@ async function geocodeAddress({ street, city, country, forcedSettlement = null }
     {
       cityForStructuredQuery = null,
       streetForStructuredQuery = null,
+      postalCode = null,
       limitOverride = null,
       viewbox = null,
       bounded = false
@@ -323,7 +302,13 @@ async function geocodeAddress({ street, city, country, forcedSettlement = null }
         params.set("bounded", "1");
       }
     }
-    if (streetForStructuredQuery && cityForStructuredQuery) {
+    if (postalCode) {
+      params.delete("q");
+      params.set("postalcode", postalCode);
+      if (!countryCode) params.set("country", normalized.country);
+      if (streetForStructuredQuery) params.set("street", streetForStructuredQuery);
+      if (cityForStructuredQuery) params.set("city", cityForStructuredQuery);
+    } else if (streetForStructuredQuery && cityForStructuredQuery) {
       params.delete("q");
       params.set("street", streetForStructuredQuery);
       params.set("city", cityForStructuredQuery);
@@ -338,7 +323,7 @@ async function geocodeAddress({ street, city, country, forcedSettlement = null }
     try {
       const response = await fetchWithTimeout(`https://nominatim.openstreetmap.org/search?${params.toString()}`, {
         headers: {
-          "Accept-Language": "de"
+          "Accept-Language": language
         }
       });
 
@@ -350,28 +335,26 @@ async function geocodeAddress({ street, city, country, forcedSettlement = null }
       if (!Array.isArray(results)) {
         throw new Error("Invalid Nominatim response.");
       }
+      results = results.filter(entry => entry && typeof entry === "object");
       clearServiceFailure(NOMINATIM_FORWARD_SOURCE);
     } catch (error) {
       reportServiceFailure(SERVICE_IDS.NOMINATIM, NOMINATIM_FORWARD_SOURCE);
       throw new ServiceUnavailableError(SERVICE_IDS.NOMINATIM, error);
     }
-    logAddressDebug("nominatim response", {
-      query,
-      streetForStructuredQuery,
-      cityForStructuredQuery,
-      count: Array.isArray(results) ? results.length : 0,
-      sample: Array.isArray(results)
-        ? results.slice(0, 5).map((entry) => ({
-          name: entry.name,
-          display_name: entry.display_name,
-          addresstype: entry.addresstype,
-          type: entry.type,
-          category: entry.category
-        }))
-        : []
-    });
+    debugEvent("address.nominatim", { count: results.length });
     return Array.isArray(results) ? results : [];
   };
+
+  if (normalized.postalCode) {
+    const result = await resolvePostalAddress(normalized, (fields) => fetchNominatimForQuery("", {
+      postalCode: fields.postalCode,
+      streetForStructuredQuery: fields.street,
+      cityForStructuredQuery: fields.city,
+      limitOverride: "10"
+    }));
+    if (!result) throw new Error(t("PLZ nicht gefunden. Bitte prüfe PLZ und Land."));
+    return result;
+  }
 
   const mergeSettlementChoices = (baseChoices, extraChoices) => {
     const unique = new Map();
@@ -421,14 +404,9 @@ async function geocodeAddress({ street, city, country, forcedSettlement = null }
     if (Array.isArray(photonSettlementCandidates)) {
       return photonSettlementCandidates;
     }
-    logAddressDebug("photon fallback start", {
-      city: normalized.city,
-      country: normalized.country,
-      countryCode
-    });
     const params = new URLSearchParams({
       q: `${normalized.city}, ${normalized.country}`,
-      lang: "de",
+      lang: language,
       limit: "10"
     });
     try {
@@ -443,20 +421,8 @@ async function geocodeAddress({ street, city, country, forcedSettlement = null }
       }
       clearServiceFailure(PHOTON_FORWARD_SOURCE);
       const features = payload.features;
-      logAddressDebug("photon response", {
-        featureCount: features.length,
-        sample: features.slice(0, 10).map((feature) => ({
-          name: feature?.properties?.name,
-          type: feature?.properties?.type,
-          country: feature?.properties?.country,
-          countrycode: feature?.properties?.countrycode
-        }))
-      });
+      debugEvent("address.photon", { count: features.length });
       photonSettlementCandidates = collectPhotonSettlementCandidates(features, normalized, countryCode);
-      logAddressDebug("photon settlement candidates", {
-        count: photonSettlementCandidates.length,
-        labels: photonSettlementCandidates.slice(0, 15).map((entry) => entry.label)
-      });
       return photonSettlementCandidates;
     } catch {
       reportServiceFailure(SERVICE_IDS.PHOTON, PHOTON_FORWARD_SOURCE);
@@ -489,12 +455,6 @@ async function geocodeAddress({ street, city, country, forcedSettlement = null }
     if (!bestCandidate) {
       return null;
     }
-    logAddressDebug("photon fallback selected", {
-      label: bestCandidate.label,
-      normalized: bestCandidate.normalized,
-      lat: bestCandidate.lat,
-      lon: bestCandidate.lon
-    });
     return {
       lat: bestCandidate.lat,
       lon: bestCandidate.lon,
@@ -567,19 +527,6 @@ async function geocodeAddress({ street, city, country, forcedSettlement = null }
     const cityFiltered = results.filter((entry) => {
       return resultBelongsToSettlement(entry, settlementAddress.city);
     });
-    logAddressDebug("street candidates in settlement", {
-      settlement: settlementCandidate.label,
-      query,
-      viewbox,
-      totalResults: results.length,
-      cityFilteredResults: cityFiltered.length,
-      filteredSample: cityFiltered.slice(0, 5).map((entry) => ({
-        display_name: entry.display_name,
-        addresstype: entry.addresstype,
-        type: entry.type,
-        category: entry.category
-      }))
-    });
 
     const candidate = pickBestSearchResult(cityFiltered, false);
     if (!candidate) {
@@ -616,12 +563,6 @@ async function geocodeAddress({ street, city, country, forcedSettlement = null }
       country: normalized.country
     });
     const candidates = allCandidates.filter((entry) => settlementCandidateMatchesQuery(entry, queryCity));
-    logAddressDebug("city settlement candidates", {
-      queryCity,
-      totalCount: allCandidates.length,
-      count: candidates.length,
-      labels: candidates.map((entry) => entry.label)
-    });
     return candidates;
   };
 
@@ -644,18 +585,11 @@ async function geocodeAddress({ street, city, country, forcedSettlement = null }
         }
         settlementCandidates = candidates;
         if (i === 0 && settlementCandidates.length > 1) {
-          const nominatimCount = settlementCandidates.length;
           const photonCandidates = await fetchPhotonSettlementCandidates();
           const filteredPhotonCandidates = photonCandidates.filter((entry) =>
             settlementCandidateMatchesQuery(entry, queryCity)
           );
           settlementCandidates = mergeSettlementChoices(settlementCandidates, filteredPhotonCandidates);
-          logAddressDebug("street flow merged ambiguity options", {
-            queryCity,
-            nominatimCount,
-            photonCount: filteredPhotonCandidates.length,
-            mergedCount: settlementCandidates.length
-          });
         }
         break;
       }
@@ -669,10 +603,6 @@ async function geocodeAddress({ street, city, country, forcedSettlement = null }
             country: entry.normalized?.country || normalized.country
           })
         }));
-        logAddressDebug("street flow ambiguous settlements", {
-          count: ambiguity.length,
-          labels: ambiguity.map((entry) => entry.label)
-        });
         return { ambiguous: ambiguity, normalized };
       }
 
@@ -699,11 +629,7 @@ async function geocodeAddress({ street, city, country, forcedSettlement = null }
       if (streetCandidate) {
         return streetCandidate;
       }
-      logAddressDebug("street missing in settlement, fallback to center", {
-        settlement: selectedSettlement.label,
-        city: selectedSettlement.normalized?.city,
-        country: selectedSettlement.normalized?.country
-      });
+      debugEvent("address.settlementFallback");
       return buildSettlementCenterResult(selectedSettlement);
     }
   }
@@ -726,31 +652,12 @@ async function geocodeAddress({ street, city, country, forcedSettlement = null }
       const settlementCandidates = settlementCandidatesRaw.filter((entry) =>
         settlementCandidateMatchesQuery(entry, queryCity)
       );
-      logAddressDebug("settlement candidates after filter", {
-        query,
-        queryCity,
-        rawCount: settlementCandidatesRaw.length,
-        count: settlementCandidates.length,
-        candidates: settlementCandidates.map((entry) => ({
-          label: entry.label,
-          city: entry.normalized?.city,
-          country: entry.normalized?.country,
-          lat: entry.lat,
-          lon: entry.lon
-        }))
-      });
       if (i === 0 && settlementCandidates.length > 1) {
         const photonCandidates = await fetchPhotonSettlementCandidates();
         const filteredPhotonCandidates = photonCandidates.filter((entry) =>
           settlementCandidateMatchesQuery(entry, queryCity)
         );
         ambiguity = mergeSettlementChoices(settlementCandidates, filteredPhotonCandidates);
-        logAddressDebug("ambiguous settlement results found", {
-          query,
-          nominatimOptions: settlementCandidates.map((entry) => entry.label),
-          photonOptions: filteredPhotonCandidates.map((entry) => entry.label),
-          mergedOptions: ambiguity.map((entry) => entry.label)
-        });
         break;
       }
       if (settlementCandidates.length === 1) {
@@ -761,12 +668,6 @@ async function geocodeAddress({ street, city, country, forcedSettlement = null }
           label: settlementCandidates[0].label,
           normalized: settlementCandidates[0].normalized
         };
-        logAddressDebug("single settlement candidate selected", {
-          query,
-          selected: settlementCandidates[0].label,
-          lat: settlementCandidates[0].lat,
-          lon: settlementCandidates[0].lon
-        });
         break;
       }
       continue;
@@ -779,27 +680,11 @@ async function geocodeAddress({ street, city, country, forcedSettlement = null }
     const candidate = pickBestSearchResult(cityFilteredResults, false);
     if (candidate) {
       first = candidate;
-      logAddressDebug("direct nominatim candidate selected", {
-        query,
-        candidate: {
-          name: candidate.name,
-          display_name: candidate.display_name,
-          addresstype: candidate.addresstype,
-          type: candidate.type,
-          category: candidate.category,
-          lat: candidate.lat,
-          lon: candidate.lon
-        },
-        filteredCount: cityFilteredResults.length
-      });
       break;
     }
   }
 
   if (ambiguity) {
-    logAddressDebug("returning ambiguity to UI", {
-      options: ambiguity.map((entry) => entry.label)
-    });
     return { ambiguous: ambiguity, normalized };
   }
 
@@ -811,39 +696,20 @@ async function geocodeAddress({ street, city, country, forcedSettlement = null }
   }
 
   if (!first) {
-    logAddressDebug("no candidate found after all strategies");
-    throw new Error("Keine GPS-Koordinaten für diese Adresse gefunden.");
+    throw new Error(t("Keine GPS-Koordinaten für diese Adresse gefunden."));
   }
 
   if (typeof first.lat === "number" && typeof first.lon === "number" && first.normalized) {
-    logAddressDebug("resolved from structured object", {
-      source: first.source || "unknown",
-      lat: first.lat,
-      lon: first.lon,
-      normalized: first.normalized
-    });
     return first;
   }
 
   const lat = parseFloat(first.lat);
   const lon = parseFloat(first.lon);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
-    throw new Error("Ungültige GPS-Daten von der Geocoding-Quelle.");
+    throw new Error(t("Ungültige GPS-Daten von der Geocoding-Quelle."));
   }
 
   const canonical = buildCanonicalAddressFromResult(first, normalized);
-  logAddressDebug("resolved from nominatim raw result", {
-    lat,
-    lon,
-    canonical,
-    raw: {
-      name: first.name,
-      display_name: first.display_name,
-      addresstype: first.addresstype,
-      type: first.type,
-      category: first.category
-    }
-  });
   return { lat, lon, normalized: canonical };
 }
 
@@ -926,7 +792,7 @@ function updateColorSchemeAvailability(rangeValue, isTwentyActive = false) {
 let confirmModalResolver = null;
 let releaseConfirmModalFocus = null;
 
-function confirmModal({ title, message, confirmText = "Löschen", cancelText = "Abbrechen" }) {
+function confirmModal({ title, message, confirmText = t("Löschen"), cancelText = t("Abbrechen") }) {
   const modal = document.getElementById("confirm-modal");
   const titleEl = document.getElementById("confirm-modal-title");
   const messageEl = document.getElementById("confirm-modal-message");
@@ -1121,18 +987,18 @@ function exportPlotData(canvasId, plotType, exportFormat) {
   const canvas = document.getElementById(canvasId);
   const chart = canvas ? Chart.getChart(canvas) : null;
   if (!chart || chart.beelotPlotType !== plotType) {
-    window.alert("Die Diagrammdaten sind noch nicht verfügbar. Bitte versuche es erneut.");
+    window.alert(t("Die Diagrammdaten sind noch nicht verfügbar. Bitte versuche es erneut."));
     return;
   }
   try {
     downloadPlotData(chart, plotType, exportFormat);
   } catch (error) {
     console.error(`[plot-export] Failed to export ${plotType}.`, error);
-    window.alert("Die Diagrammdaten konnten nicht exportiert werden.");
+    window.alert(t("Die Diagrammdaten konnten nicht exportiert werden."));
   }
 }
 
-async function buildComparisonSeriesForLocation(location, endDate, selection, updateStore = false) {
+async function buildComparisonSeriesForLocation(location, endDate, selection, generation) {
   if (!location || !location.coordinates) {
     return null;
   }
@@ -1156,11 +1022,12 @@ async function buildComparisonSeriesForLocation(location, endDate, selection, up
     cacheStore
   );
 
-  if (!allDates.length) {
+  if (!allDates.length || !comparisonRequestGuard.isCurrent(generation)) {
     return null;
   }
 
   const gtsResults = calculateGTS(allDates, allTemps);
+  debugGts(location.id, allDates, allTemps, gtsResults);
   const endOfDay = new Date(endDate);
   endOfDay.setHours(23, 59, 59, 999);
   const filteredResults = gtsResults.filter((entry) => {
@@ -1171,17 +1038,15 @@ async function buildComparisonSeriesForLocation(location, endDate, selection, up
     return null;
   }
 
-  if (updateStore) {
-    updateLocation(location.id, (current) => {
-      current.calculations.gtsResults = gtsResults;
-      current.calculations.filteredResults = filteredResults;
-      current.calculations.lastGtsKey = `${formatDateLocal(endDate)}|${selection}`;
-    });
-  }
+  updateLocation(location.id, (current) => {
+    current.calculations.gtsResults = gtsResults;
+    current.calculations.filteredResults = filteredResults;
+    current.calculations.lastGtsKey = `${formatDateLocal(endDate)}|${selection}`;
+  });
 
   return {
     locationId: location.id,
-    label: location.name,
+    label: displayLocation(location.name),
     dates: filteredResults.map((entry) => entry.date),
     labels: filteredResults.map((entry) => formatDayMonth(entry.date)),
     values: filteredResults.map((entry) => entry.gts)
@@ -1204,7 +1069,7 @@ async function renderComparisonPlot() {
     const selection = zeitraumSelect.value;
     const locations = getLocationsInOrder();
     const seriesResults = await Promise.all(
-      locations.map((location) => buildComparisonSeriesForLocation(location, endDate, selection, true))
+      locations.map((location) => buildComparisonSeriesForLocation(location, endDate, selection, renderGeneration))
     );
     if (!comparisonActive || !comparisonRequestGuard.isCurrent(renderGeneration)) {
       return;
@@ -1262,26 +1127,26 @@ async function refreshAllLocationCalculations() {
   }
   const selection = zeitraumSelect.value;
   const key = `${formatDateLocal(endDate)}|${selection}`;
-  const locations = getLocationsInOrder();
-  try {
-    await Promise.all(
-      locations.map(async (location) => {
-        if (!location.coordinates) {
-          return;
-        }
-        if (location.calculations && location.calculations.lastGtsKey === key) {
-          return;
-        }
-        await buildComparisonSeriesForLocation(location, endDate, selection, true);
-      })
-    );
-    clearWeatherServiceStatusMessage();
-  } catch (error) {
-    if (isOpenMeteoError(error)) {
-      showWeatherServiceStatusMessage();
-      return;
+  const generation = comparisonRequestGuard.start();
+  const activeId = getActiveLocationId();
+  // PlotUpdater owns the active site's calculation and service status.
+  const others = getLocationsInOrder().filter(location =>
+    location.id !== activeId && location.coordinates && location.calculations?.lastGtsKey !== key
+  );
+  if (!others.length) return;
+  await Promise.all(others.map(async location => {
+    try {
+      await buildComparisonSeriesForLocation(location, endDate, selection, generation);
+    } catch (error) {
+      if (isOpenMeteoError(error)) {
+        debugEvent("comparison.weatherUnavailable", { site: location.id });
+        return;
+      }
+      console.error("[gts-refresh] Failed to refresh location data.", error);
     }
-    console.error("[gts-refresh] Failed to refresh location data.", error);
+  }));
+  if (!comparisonActive && comparisonRequestGuard.isCurrent(generation) && datumInput.value === formatDateLocal(endDate)) {
+    plotUpdater.refreshLocationComparison(endDate);
   }
 }
 
@@ -1297,13 +1162,13 @@ function updatePlotExpandedStates() {
 function setPlotVisibility(showGts, showTemp) {
   gtsPlotContainer.classList.toggle("visible", showGts);
   toggleGtsPlotBtn.textContent = showGts
-    ? "Diagramm (GTS) ausblenden"
-    : "Diagramm (GTS) anzeigen";
+    ? t("Diagramm (GTS) ausblenden")
+    : t("Diagramm (GTS) anzeigen");
 
   tempPlotContainer.classList.toggle("visible", showTemp);
   toggleTempPlotBtn.textContent = showTemp
-    ? "Diagramm (Tagesmitteltemperaturen) ausblenden"
-    : "Diagramm (Tagesmitteltemperaturen) anzeigen";
+    ? t("Diagramm (Tagesmitteltemperaturen) ausblenden")
+    : t("Diagramm (Tagesmitteltemperaturen) anzeigen");
   updatePlotExpandedStates();
 }
 
@@ -1339,9 +1204,9 @@ function applyLocationState(location, { useToday = false } = {}) {
   toggleCoordinatesLine();
 
   if (location.calculations.locationLabel) {
-    locationNameOutput.textContent = `In der Nähe von: ${location.calculations.locationLabel}`;
+    locationNameOutput.textContent = t("In der Nähe von: ") + location.calculations.locationLabel;
   } else {
-    locationNameOutput.textContent = "Standortname wird angezeigt...";
+    locationNameOutput.textContent = t("Standortname wird angezeigt...");
   }
 
   gtsYearRange = normalizeRegularGtsRange(parseInt(location.ui.gtsYearRange, 10));
@@ -1388,7 +1253,7 @@ function updateLegendLocationLabel() {
   }
   const activeLocation = getActiveLocation();
   if (activeLocation) {
-    legendLabel.textContent = `${activeLocation.name}:`;
+    legendLabel.textContent = `${displayLocation(activeLocation.name)}:`;
   }
   legendLabel.style.display = "block";
   refreshTabTooltips();
@@ -1444,17 +1309,17 @@ function updateMobileLabels(force = false) {
       return;
     }
     const shortMap = {
-      "1": "1J",
-      "5": "5J",
-      "10": "10J",
-      "20": "20J"
+      "1": t("1J"),
+      "5": t("5J"),
+      "10": t("10J"),
+      "20": t("20J")
     };
     span.textContent = shortMap[input.value] || fullText;
   });
 
   const colorLabelMap = {
-    "gts-queen-label": "Königin",
-    "gts-rainbow-label": "Regenb.",
+    "gts-queen-label": t("Königin"),
+    "gts-rainbow-label": t("Regenb."),
     "gts-temp-label": "Temp"
   };
   Object.entries(colorLabelMap).forEach(([id, shortText]) => {
@@ -1477,24 +1342,34 @@ function startEditingLocationName(locationId, nameElement) {
   const input = document.createElement("input");
   input.type = "text";
   input.className = "location-name-input";
-  input.value = location.name;
+  input.value = displayLocation(location.name);
   nameElement.replaceWith(input);
   input.focus();
   input.select();
 
-  const commit = () => {
-    renameLocation(locationId, input.value);
-    renderLocationTabs();
+  const finish = (save) => {
+    // Removing a focused input can itself trigger blur, including on Escape.
+    input.removeEventListener("blur", commit);
+    if (save && input.value !== displayLocation(location.name)) {
+      renameLocation(locationId, input.value);
+      const label = displayLocation(getLocationById(locationId).name);
+      nameElement.textContent = label;
+      ergebnisTextEl.querySelectorAll("[data-gts-location]").forEach(node => {
+        if (node.dataset.gtsLocation === locationId) node.textContent = label;
+      });
+      updateLegendLocationLabel();
+    }
+    // Preserve the other tabs so a click that commits the edit still reaches its target.
+    input.replaceWith(nameElement);
   };
 
+  const commit = () => finish(true);
   input.addEventListener("blur", commit);
   input.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") {
-      commit();
-    }
-    if (event.key === "Escape") {
-      renderLocationTabs();
-    }
+    if (event.isComposing || !["Enter", "Escape"].includes(event.key)) return;
+    event.preventDefault();
+    finish(event.key === "Enter");
+    nameElement.closest("button")?.focus();
   });
 }
 
@@ -1544,7 +1419,7 @@ function renderLocationTabs() {
 
     const nameSpan = document.createElement("span");
     nameSpan.className = "location-name";
-    nameSpan.textContent = location.name;
+    nameSpan.textContent = displayLocation(location.name);
     nameSpan.addEventListener("dblclick", (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -1562,15 +1437,15 @@ function renderLocationTabs() {
   const addTab = createLocationActionButton({
     id: "location-tab-add",
     className: "location-tab location-tab-add",
-    label: "Standort hinzufügen",
-    tooltipText: "Füge einen weiteren Standort hinzu.",
+    label: t("Standort hinzufügen"),
+    tooltipText: t("Füge einen weiteren Standort hinzu."),
     text: "+"
   });
   addTab.addEventListener("click", () => {
     const syncPayload = getSyncPayload();
     createLocationEntry();
     applySyncToAllLocations(syncPayload);
-    window.location.reload();
+    showActiveLocation();
   });
   locationTabsContainer.appendChild(addTab);
 
@@ -1578,24 +1453,23 @@ function renderLocationTabs() {
     const removeTab = createLocationActionButton({
       id: "location-tab-remove",
       className: "location-tab location-tab-remove",
-      label: "Aktuellen Standort entfernen",
-      tooltipText: "Entferne den aktuellen Standort.",
+      label: t("Aktuellen Standort entfernen"),
+      tooltipText: t("Entferne den aktuellen Standort."),
       text: "-"
     });
     removeTab.addEventListener("click", () => {
       const activeId = getActiveLocationId();
       confirmModal({
-        title: "Eintrag wirklich löschen?",
-        message: "Dies entfernt den Eintrag und alle zugehörigen Daten.",
-        confirmText: "Löschen",
-        cancelText: "Abbrechen"
+        title: t("Eintrag wirklich löschen?"),
+        message: t("Dies entfernt den Eintrag und alle zugehörigen Daten."),
+        confirmText: t("Löschen"),
+        cancelText: t("Abbrechen")
       }).then((confirmed) => {
         if (!confirmed) {
           return;
         }
-        const deleted = deleteLocationEntry(activeId);
-        if (deleted) {
-          window.location.reload();
+        if (deleteLocationEntry(activeId)) {
+          showActiveLocation();
         }
       });
     });
@@ -1615,7 +1489,7 @@ function renderLocationTabs() {
 
     const compareLabel = document.createElement("span");
     compareLabel.className = "location-name location-name-compare";
-    compareLabel.textContent = "Vergleich";
+    compareLabel.textContent = t("Vergleich");
     compareTab.appendChild(compareLabel);
     compareTab.addEventListener("click", () => {
       activateComparisonTab();
@@ -1639,10 +1513,6 @@ function switchLocation(locationId) {
   })) {
     return;
   }
-  if (comparisonActive) {
-    comparisonActive = false;
-    setComparisonMode(false);
-  }
   const currentLocation = getActiveLocation();
   if (currentLocation) {
     updateActiveLocationUiState({
@@ -1656,20 +1526,27 @@ function switchLocation(locationId) {
   }
 
   setActiveLocation(locationId);
+  showActiveLocation();
+}
+
+// Adding and removing a site already selects its successor in the store.
+// Render it like a tab switch so only a new visit resets the date to today.
+function showActiveLocation() {
+  if (comparisonActive) {
+    comparisonActive = false;
+    setComparisonMode(false);
+  }
   const nextLocation = getActiveLocation();
   if (!nextLocation) {
     return;
   }
 
+  debugEvent("location.switch", { site: nextLocation.id });
   applyLocationState(nextLocation);
   renderLocationTabs();
 
-  if (locationPanel) {
-    locationPanel.setAttribute("aria-labelledby", `location-tab-${locationId}`);
-  }
-
   if (plotUpdater) {
-    plotUpdater.setLocationId(locationId);
+    plotUpdater.setLocationId(nextLocation.id);
     plotUpdater.run();
   }
   updateMobileLabels();
@@ -1711,6 +1588,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // 1) Build a new PlotUpdater
   const activeLocationId = getActiveLocationId();
+  debugEvent("app.start", { site: activeLocationId, language, count: getLocationsInOrder().length });
+  window.addEventListener("error", event => {
+    debugEvent("app.error", { line: event.lineno, column: event.colno });
+  });
+  window.addEventListener("unhandledrejection", () => debugEvent("app.rejection"));
   plotUpdater = new PlotUpdater({
     locationId: activeLocationId,
     ortInput,
@@ -1765,7 +1647,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const activeLocation = getActiveLocation();
   if (activeLocation) {
     // A new visit starts at today, rather than the date of the previous visit.
-    applyLocationState(activeLocation, { useToday: true });
+    applyLocationState(activeLocation, { useToday: !isLanguageSwitch() });
   }
 
   // IMPORTANT: Regardless of whether we have a last location or not, run the logic once
@@ -1793,7 +1675,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Now set up event listeners
   setupEventListeners();
   updateMobileLabels(true);
-});
+}, { once: true });
 
 /**
  * Attach event listeners (only if DOM elements exist).
@@ -1806,8 +1688,8 @@ function setupEventListeners() {
       showMinimumTemps = !showMinimumTemps;
       minimumTemperatureButton.setAttribute('aria-pressed', String(showMinimumTemps));
       minimumTemperatureButton.textContent = showMinimumTemps
-        ? 'Tagesminimaltemperaturen ausblenden'
-        : 'Tagesminimaltemperaturen einblenden';
+        ? t('Tagesminimaltemperaturen ausblenden')
+        : t('Tagesminimaltemperaturen einblenden');
       plotUpdater.run();
     });
   }
@@ -1888,7 +1770,7 @@ function setupEventListeners() {
     }
   });
 
-  const tabTooltipText = "Mit den Pfeiltasten ← und → kannst du zwischen den Standorten wechseln – ideal zum Vergleichen. Per Doppelklick kannst Du den Namen ändern.";
+  const tabTooltipText = t("Mit den Pfeiltasten ← und → kannst du zwischen den Standorten wechseln – ideal zum Vergleichen. Per Doppelklick kannst Du den Namen ändern.");
   const tabTooltipGate = createTooltipGate({
     key: "beelotTabTooltipCount",
     every: 10,
@@ -2230,8 +2112,8 @@ function setupEventListeners() {
   toggleGtsPlotBtn.addEventListener("click", () => {
     gtsPlotContainer.classList.toggle("visible");
     toggleGtsPlotBtn.textContent = gtsPlotContainer.classList.contains("visible")
-      ? "Diagramm (GTS) ausblenden"
-      : "Diagramm (GTS) anzeigen";
+      ? t("Diagramm (GTS) ausblenden")
+      : t("Diagramm (GTS) anzeigen");
     updatePlotExpandedStates();
     updateActiveLocationUiState({
       gtsPlotVisible: gtsPlotContainer.classList.contains("visible")
@@ -2241,8 +2123,8 @@ function setupEventListeners() {
   toggleTempPlotBtn.addEventListener("click", () => {
     tempPlotContainer.classList.toggle("visible");
     toggleTempPlotBtn.textContent = tempPlotContainer.classList.contains("visible")
-      ? "Diagramm (Tagesmitteltemperaturen) ausblenden"
-      : "Diagramm (Tagesmitteltemperaturen) anzeigen";
+      ? t("Diagramm (Tagesmitteltemperaturen) ausblenden")
+      : t("Diagramm (Tagesmitteltemperaturen) anzeigen");
     updatePlotExpandedStates();
     updateActiveLocationUiState({
       tempPlotVisible: tempPlotContainer.classList.contains("visible")
@@ -2264,11 +2146,7 @@ function setupEventListeners() {
 
   ortKarteBtn.addEventListener('click', () => {
     const activeLocation = getActiveLocation();
-    logAddressDebug("open map requested", {
-      activeLocationId: activeLocation?.id,
-      coordinates: activeLocation?.coordinates || null,
-      mapState: activeLocation?.ui?.map || null
-    });
+    debugEvent("map.open", { site: activeLocation?.id });
     const mapPopup = document.getElementById('map-popup');
     if (!mapPopup) {
       return;
@@ -2302,6 +2180,7 @@ function setupEventListeners() {
   mapSaveBtn.addEventListener('click', () => {
     // Saves lat/lon to ortInput
     saveMapSelection();
+    debugEvent("map.save", { site: getActiveLocationId() });
     closeMapPopup();
 
     // Force the same logic as if the user had typed in ortInput
@@ -2314,14 +2193,17 @@ function setupEventListeners() {
   const addressInputBtn = document.getElementById("adresse-eingeben-btn");
   const addressPopup = document.getElementById("address-popup");
   const addressStreetInput = document.getElementById("address-strasse");
+  const addressPostalInput = document.getElementById("address-plz");
   const addressCityInput = document.getElementById("address-ort");
   const addressCountryInput = document.getElementById("address-land");
   const addressApplyBtn = document.getElementById("address-apply-btn");
+  const addressClearBtn = document.getElementById("address-clear-btn");
   const addressCloseBtn = document.getElementById("address-close-btn");
   const addressStatus = document.getElementById("address-status");
   const addressChoiceBlock = document.getElementById("address-choice-block");
   const addressChoiceSelect = document.getElementById("address-choice-select");
   const addressChoiceApplyBtn = document.getElementById("address-choice-apply-btn");
+  const addressRequests = createLatestRequestGuard();
   let pendingAddressChoices = [];
   let lastAddressPopupFocusTarget = null;
   let addressResolveInFlight = false;
@@ -2331,6 +2213,7 @@ function setupEventListeners() {
     addressInputBtn
     && addressPopup
     && addressStreetInput
+    && addressPostalInput
     && addressCityInput
     && addressCountryInput
     && addressApplyBtn
@@ -2355,16 +2238,21 @@ function setupEventListeners() {
       addressApplyBtn.disabled = false;
     };
 
-    const applyResolvedAddress = async (resolved, userInput) => {
+    const invalidateAddressRequest = () => {
+      addressRequests.start();
+      addressResolveInFlight = false;
+      setAddressStatus("");
+      hideChoiceBlock();
+    };
+
+    const applyResolvedAddress = async (resolved, request) => {
       const { lat, lon, normalized } = resolved;
-      logAddressDebug("applyResolvedAddress", {
-        resolved,
-        userInput: normalizeAddressFormData(userInput)
-      });
+      debugEvent("address.resolved", { site: getActiveLocationId(), postalCenter: Boolean(normalized.postalCenter) });
       if (resolved && typeof resolved.label === "string" && resolved.label.trim()) {
-        setAddressStatus(`Ausgewählt: ${resolved.label}`);
+        setAddressStatus(t(normalized.postalCenter ? "PLZ-Schwerpunkt: " : "Ausgewählt: ") + resolved.label);
         await new Promise((resolve) => setTimeout(resolve, 500));
       }
+      if (!addressRequests.isCurrent(request)) return;
       persistAddressSuggestion(normalized);
 
       const activeId = getActiveLocationId();
@@ -2390,13 +2278,10 @@ function setupEventListeners() {
 
     const showAmbiguityChoices = (choices) => {
       const sortedChoices = [...choices].sort((left, right) =>
-        String(left.label || "").localeCompare(String(right.label || ""), "de")
+        String(left.label || "").localeCompare(String(right.label || ""), language)
       );
       pendingAddressChoices = sortedChoices;
-      logAddressDebug("showAmbiguityChoices", {
-        count: sortedChoices.length,
-        labels: sortedChoices.map((entry) => entry.label)
-      });
+      debugEvent("address.choices", { count: sortedChoices.length });
       addressChoiceSelect.innerHTML = "";
       sortedChoices.forEach((choice, index) => {
         const option = document.createElement("option");
@@ -2408,14 +2293,16 @@ function setupEventListeners() {
       addressChoiceApplyBtn.disabled = sortedChoices.length === 0;
       addressChoiceBlock.style.display = "grid";
       addressApplyBtn.disabled = true;
-      setAddressStatus("Mehrere Orte gefunden. Bitte wähle den passenden Ort aus.");
+      setAddressStatus(t("Mehrere Orte gefunden. Bitte wähle den passenden Ort aus."));
     };
 
     const fillAddressForm = (addressData) => {
       const normalized = normalizeAddressFormData(addressData);
       addressStreetInput.value = normalized.street;
+      addressPostalInput.value = normalized.postalCode || "";
       addressCityInput.value = normalized.city;
-      addressCountryInput.value = normalized.country;
+      addressCountryInput.value = displayCountry(normalized.country);
+      if (addressClearBtn) addressClearBtn.hidden = !(normalized.city || normalized.postalCode || normalized.street);
     };
 
     const openAddressPopup = () => {
@@ -2443,111 +2330,85 @@ function setupEventListeners() {
         releaseAddressDialogFocus();
         releaseAddressDialogFocus = null;
       }
-      setAddressStatus("");
-      hideChoiceBlock();
+      invalidateAddressRequest();
       lastAddressPopupFocusTarget = null;
     };
 
-    const applyAddressSelection = async () => {
-      if (addressResolveInFlight) {
-        return;
-      }
-      const inputData = {
-        street: addressStreetInput.value,
-        city: addressCityInput.value,
-        country: addressCountryInput.value
-      };
+    const readAddress = () => ({
+      street: addressStreetInput.value,
+      postalCode: addressPostalInput.value,
+      city: addressCityInput.value,
+      country: addressCountryInput.value
+    });
 
+    const applyAddressSelection = async (choice = null) => {
+      if (addressResolveInFlight) return;
+      const inputData = readAddress();
       const normalized = normalizeAddressFormData(inputData);
-      if (!normalized.city) {
-        setAddressStatus("Bitte gib mindestens einen Ort an.", true);
+      if (!normalized.city && !normalized.postalCode) {
+        setAddressStatus(t("Bitte gib einen Ort oder eine PLZ an."), true);
         addressCityInput.focus();
         return;
       }
 
-      setAddressStatus("Adresse wird aufgelöst ...");
-      hideChoiceBlock();
-      addressApplyBtn.disabled = true;
+      const request = addressRequests.start();
       addressResolveInFlight = true;
-
+      addressApplyBtn.disabled = true;
+      addressChoiceApplyBtn.disabled = true;
       try {
-        const resolved = await geocodeAddress(normalized);
-        if (resolved && Array.isArray(resolved.ambiguous) && resolved.ambiguous.length > 1) {
+        // Postal choices already have final coordinates. Town choices may
+        // still need a street lookup within the selected settlement.
+        let resolved = choice;
+        if (!choice) {
+          setAddressStatus(t("Adresse wird aufgelöst ..."));
+          resolved = await geocodeAddress(normalized);
+        } else if (normalized.street && !normalized.postalCode) {
+          setAddressStatus(t("Adresse in ausgewähltem Ort wird geprüft ..."));
+          resolved = await geocodeAddress({
+            ...normalized,
+            city: choice.normalized?.city || normalized.city,
+            forcedSettlement: choice
+          });
+        }
+        if (!addressRequests.isCurrent(request)) return;
+        if (resolved.ambiguous?.length > 1) {
           showAmbiguityChoices(resolved.ambiguous);
+          addressChoiceSelect.focus();
           return;
         }
-        await applyResolvedAddress(resolved, inputData);
+        await applyResolvedAddress(resolved, request);
       } catch (error) {
-        setAddressStatus(error instanceof Error ? error.message : "Adresse konnte nicht verarbeitet werden.", true);
+        if (!addressRequests.isCurrent(request)) return;
+        debugEvent("address.error");
+        setAddressStatus(error instanceof Error ? error.message : t("Adresse konnte nicht verarbeitet werden."), true);
       } finally {
-        addressResolveInFlight = false;
-        if (pendingAddressChoices.length === 0) {
-          addressApplyBtn.disabled = false;
+        if (addressRequests.isCurrent(request)) {
+          addressResolveInFlight = false;
+          addressApplyBtn.disabled = pendingAddressChoices.length > 0;
+          addressChoiceApplyBtn.disabled = pendingAddressChoices.length === 0;
         }
       }
     };
 
+    addressClearBtn?.addEventListener("click", () => {
+      invalidateAddressRequest();
+      fillAddressForm({ country: addressCountryInput.value });
+      addressCityInput.focus();
+    });
     addressInputBtn.addEventListener("click", openAddressPopup);
     addressCloseBtn.addEventListener("click", closeAddressPopup);
-    addressApplyBtn.addEventListener("click", applyAddressSelection);
-    addressChoiceApplyBtn.addEventListener("click", async () => {
-      if (addressResolveInFlight) {
-        return;
-      }
-      const selectedIndex = parseInt(addressChoiceSelect.value, 10);
-      if (!Number.isFinite(selectedIndex) || selectedIndex < 0) {
-        setAddressStatus("Bitte einen Ort aus der Liste auswählen.", true);
-        return;
-      }
-      const selected = pendingAddressChoices[selectedIndex];
+    addressApplyBtn.addEventListener("click", () => applyAddressSelection());
+    addressChoiceApplyBtn.addEventListener("click", () => {
+      const selected = pendingAddressChoices[addressChoiceSelect.selectedIndex];
       if (!selected || !Number.isFinite(selected.lat) || !Number.isFinite(selected.lon)) {
-        setAddressStatus("Bitte zuerst einen Ort aus der Liste auswählen.", true);
+        setAddressStatus(t("Bitte einen Ort aus der Liste auswählen."), true);
         return;
       }
-      logAddressDebug("ambiguity choice selected", {
-        selectedIndex,
-        selected
-      });
-      addressResolveInFlight = true;
-      try {
-        const inputData = {
-          street: addressStreetInput.value,
-          city: addressCityInput.value,
-          country: addressCountryInput.value
-        };
-        const normalizedInput = normalizeAddressFormData(inputData);
-        let resolvedSelection = selected;
-
-        if (normalizedInput.street) {
-          setAddressStatus("Adresse in ausgewähltem Ort wird geprüft ...");
-          addressChoiceApplyBtn.disabled = true;
-          try {
-            resolvedSelection = await geocodeAddress({
-              street: normalizedInput.street,
-              city: selected.normalized?.city || normalizedInput.city,
-              country: normalizedInput.country,
-              forcedSettlement: selected
-            });
-          } finally {
-            if (addressChoiceBlock.style.display !== "none") {
-              addressChoiceApplyBtn.disabled = false;
-            }
-          }
-          if (resolvedSelection && Array.isArray(resolvedSelection.ambiguous) && resolvedSelection.ambiguous.length > 1) {
-            showAmbiguityChoices(resolvedSelection.ambiguous);
-            return;
-          }
-        }
-
-        await applyResolvedAddress(resolvedSelection, inputData);
-      } catch (error) {
-        setAddressStatus(error instanceof Error ? error.message : "Adresse konnte nicht verarbeitet werden.", true);
-      } finally {
-        addressResolveInFlight = false;
-      }
+      applyAddressSelection(selected);
     });
 
-    [addressStreetInput, addressCityInput, addressCountryInput].forEach((input) => {
+    [addressStreetInput, addressPostalInput, addressCityInput, addressCountryInput].forEach((input) => {
+      input.addEventListener("input", invalidateAddressRequest);
       input.addEventListener("keydown", (event) => {
         if (event.key === "Enter") {
           event.preventDefault();
