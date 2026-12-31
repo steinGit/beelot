@@ -1,6 +1,6 @@
 {
   "name": "beelot",
-  "version": "0.3.8",
+  "version": "0.3.9",
   "description": "Unit testing suite for beelot website.",
   "type": "module",
   "engines": {

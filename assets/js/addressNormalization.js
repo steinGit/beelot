@@ -482,47 +482,45 @@ function postalToken(value) {
   return normalizeAddressField(value).toUpperCase().replace(/[\s-]/g, "");
 }
 
-// A postcode search can also return streets and settlements. Only a postcode
-// feature represents the area itself. Never substitute a nearby house for it.
+// A street and a postal area are distinct search targets, even without a town.
 export async function resolvePostalAddress(address, search) {
-  const { postalCode, street, city, country } = address;
+  const { postalCode, city, country } = address;
+  const street = normalizeAddressField(address.street);
+  const center = !street;
   const countryCode = getCountryCodeForCountryName(country);
   const searchCode = countryCode === "us" && /^\d{5}-\d{4}$/.test(postalCode)
     ? postalCode.slice(0, 5) : postalCode;
-  const candidates = async (center) => {
-    const results = await search(center ? { postalCode: searchCode } : { postalCode: searchCode, city, street });
-    const choices = new Map();
-    for (const result of results) {
-      const details = result?.address;
-      const isPostal = [result?.type, result?.addresstype].some(type =>
-        ["postcode", "postal_code", "postalcode"].includes(type)
-      );
-      if (!result || isPostal !== center) continue;
-      if (!center && !(details?.road || details?.house_number || result.category === "highway")) continue;
-      if (countryCode && details?.country_code && details.country_code !== countryCode) continue;
-      const code = details?.postcode || (isPostal && result.name);
-      if (!postalToken(code) || ![postalToken(searchCode), postalToken(postalCode)].includes(postalToken(code))) continue;
+  const results = await search(center
+    ? { postalCode: searchCode }
+    : { postalCode: searchCode, street, ...(city && { city }) });
+  const choices = new Map();
+  for (const result of results) {
+    const details = result?.address;
+    const isPostal = [result?.type, result?.addresstype].some(type =>
+      ["postcode", "postal_code", "postalcode"].includes(type)
+    );
+    if (!result || isPostal !== center) continue;
+    if (!center && !(details?.road || details?.house_number || result.category === "highway")) continue;
+    if (countryCode && details?.country_code && details.country_code !== countryCode) continue;
+    const code = details?.postcode || (isPostal && result.name);
+    if (!postalToken(code) || ![postalToken(searchCode), postalToken(postalCode)].includes(postalToken(code))) continue;
 
-      const lat = parseCoordinate(result.lat);
-      const lon = parseCoordinate(result.lon);
-      if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) continue;
-      const town = extractCityFromAddressObject(details);
-      const normalized = {
-        street: center ? "" : street,
-        city: town || (center ? "" : city),
-        country: normalizeCountryName(normalizeAddressField(details?.country) || country),
-        postalCode,
-        ...(center && { postalCenter: true })
-      };
-      const label = normalizeAddressField(result.display_name)
-        || [normalized.street, postalCode, town, country].filter(Boolean).join(", ");
-      choices.set(`${lat}|${lon}`, { lat, lon, label, normalized });
-    }
-    return Array.from(choices.values());
-  };
-
-  let matches = city && street ? await candidates(false) : [];
-  if (!matches.length) matches = await candidates(true);
+    const lat = parseCoordinate(result.lat);
+    const lon = parseCoordinate(result.lon);
+    if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) continue;
+    const town = extractCityFromAddressObject(details);
+    const normalized = {
+      street,
+      city: town || (center ? "" : city),
+      country: normalizeCountryName(normalizeAddressField(details?.country) || country),
+      postalCode,
+      ...(center && { postalCenter: true })
+    };
+    const label = normalizeAddressField(result.display_name)
+      || [normalized.street, postalCode, town, country].filter(Boolean).join(", ");
+    choices.set(`${lat}|${lon}`, { lat, lon, label, normalized });
+  }
+  const matches = Array.from(choices.values());
   if (matches.length > 1) return { ambiguous: matches, normalized: address };
   return matches[0] || null;
 }
